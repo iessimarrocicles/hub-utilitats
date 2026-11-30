@@ -74,7 +74,7 @@ function Words({ text, t, size, delay, weight = 800 }: { text: string; t: StyleT
   )
 }
 
-export function Intro({ t, board, duration }: { t: StyleTemplate; board: Storyboard; duration: number }) {
+export function Intro({ t, board, duration, kicker = 'Tutorial' }: { t: StyleTemplate; board: Storyboard; duration: number; kicker?: string }) {
   const { width, height } = useVideoConfig()
   const vertical = height > width
   const fade = useFade(duration)
@@ -97,7 +97,7 @@ export function Intro({ t, board, duration }: { t: StyleTemplate; board: Storybo
             opacity: line,
           }}
         >
-          Tutorial
+          {kicker}
         </div>
         <Words text={board.title} t={t} size={vertical ? 84 : 96} delay={6} />
         <div style={{ width: interpolate(line, [0, 1], [0, 220]), height: 6, borderRadius: 3, background: t.colors.accent, margin: '40px 0' }} />
@@ -209,7 +209,17 @@ export function Summary({ t, board, duration }: { t: StyleTemplate; board: Story
   )
 }
 
-export function Outro({ t, board, duration }: { t: StyleTemplate; board: Storyboard; duration: number }) {
+export function Outro({
+  t,
+  board,
+  duration,
+  closing = '¡Gracias por ver el tutorial!',
+}: {
+  t: StyleTemplate
+  board: Storyboard
+  duration: number
+  closing?: string
+}) {
   const fade = useFade(duration)
   const p = useIn(4)
   return (
@@ -217,7 +227,7 @@ export function Outro({ t, board, duration }: { t: StyleTemplate; board: Storybo
       <Backdrop t={t} />
       <AbsoluteFill style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center', padding: 100 }}>
         {t.logo && <Img src={t.logo} style={{ height: 90, marginBottom: 40, opacity: p }} />}
-        <Words text="¡Gracias por ver el tutorial!" t={t} size={88} delay={0} />
+        <Words text={closing} t={t} size={88} delay={0} />
         <div style={{ fontFamily: fontFamily(t.fonts.body), fontSize: 34, color: t.colors.muted, marginTop: 36, opacity: p }}>{board.title}</div>
       </AbsoluteFill>
     </AbsoluteFill>

@@ -28,6 +28,8 @@ export const PYTHON = process.env.HUB_PYTHON ?? 'python'
 // --- Videotutorials ---------------------------------------------------------
 export const ROOT = root
 export const TUTORIALS_DIR = path.join(WORKSPACE, 'tutorials')
+/** Vídeos fets a partir d'un prompt. */
+export const EXPLAINERS_DIR = path.join(WORKSPACE, 'explainers')
 export const MODELS_DIR = path.join(WORKSPACE, 'models')
 export const VOICES_DIR = path.join(WORKSPACE, 'voices')
 export const SESSION_FILE = path.join(WORKSPACE, 'browser-session.json')
@@ -53,4 +55,4 @@ export const BROWSER_PATH = process.env.HUB_BROWSER_PATH ?? ''
 /** Orígens que poden parlar amb el servidor. */
 export const ALLOWED_ORIGINS = [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/, /^https:\/\/iessimarrocicles\.github\.io$/]
 
-for (const dir of [WORKSPACE, REFERENCES_DIR, PROJECTS_DIR, FONTS_DIR, TMP_DIR, TUTORIALS_DIR, MODELS_DIR, VOICES_DIR]) mkdirSync(dir, { recursive: true })
+for (const dir of [WORKSPACE, REFERENCES_DIR, PROJECTS_DIR, FONTS_DIR, TMP_DIR, TUTORIALS_DIR, EXPLAINERS_DIR, MODELS_DIR, VOICES_DIR]) mkdirSync(dir, { recursive: true })

@@ -1,5 +1,6 @@
 /** Tipus compartits entre el servidor local (server/) i la interfície. */
 
+import type { ExplainerJobKind } from '../../explainers/types'
 import type { TutorialJobKind } from '../../tutorials/types'
 
 export type RemovedKind = 'equivocacio' | 'repeticio' | 'muletilla' | 'silenci' | 'altres'
@@ -89,7 +90,7 @@ export interface ServerProject {
   notices?: string[]
 }
 
-export type JobKind = 'look' | 'auto' | 'preview' | 'final' | TutorialJobKind
+export type JobKind = 'look' | 'auto' | 'preview' | 'final' | TutorialJobKind | ExplainerJobKind
 
 export interface Job {
   id: string

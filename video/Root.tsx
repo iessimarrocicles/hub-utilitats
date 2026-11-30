@@ -4,6 +4,9 @@ import { Cover } from './components/Cover.tsx'
 import { COVER_SECONDS } from './lib/cover.ts'
 import { FPS, SIZES, buildTimeline, toFrames } from './lib/timeline.ts'
 import { Tutorial } from './Tutorial.tsx'
+import type { ExplainerInput } from '../src/utilities/explainers/types.ts'
+import { Explainer } from './explainer/Explainer.tsx'
+import { buildExplainerTimeline } from './explainer/timeline.ts'
 
 /** Mida i durada a partir de les dades: el servidor les passa com a inputProps. */
 export const calculateMetadata: CalculateMetadataFunction<CompositionInput> = ({ props }) => {
@@ -19,6 +22,16 @@ export const calculateMetadata: CalculateMetadataFunction<CompositionInput> = ({
 const coverMetadata: CalculateMetadataFunction<CoverStillInput> = ({ props }) => {
   const size = SIZES[props.format]
   return { durationInFrames: toFrames(COVER_SECONDS), width: size.width, height: size.height, fps: FPS }
+}
+
+const explainerMetadata: CalculateMetadataFunction<ExplainerInput> = ({ props }) => {
+  const size = SIZES[props.format]
+  return {
+    durationInFrames: Math.max(1, toFrames(buildExplainerTimeline(props).duration)),
+    width: size.width,
+    height: size.height,
+    fps: FPS,
+  }
 }
 
 function CoverStill({ cover, seconds }: CoverStillInput) {
@@ -37,6 +50,17 @@ function Root() {
         durationInFrames={60}
         defaultProps={{} as CompositionInput}
         calculateMetadata={calculateMetadata}
+      />
+      {/* Vídeos fets a partir d'un prompt (motion graphics). */}
+      <Composition
+        id="Explainer"
+        component={Explainer}
+        fps={FPS}
+        width={1920}
+        height={1080}
+        durationInFrames={60}
+        defaultProps={{} as ExplainerInput}
+        calculateMetadata={explainerMetadata}
       />
       {/* Miniatura (portada) com a imatge fixa. */}
       <Composition

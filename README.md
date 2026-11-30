@@ -71,6 +71,16 @@ python -m venv .venv
 
 Remotion és gratuït per a particulars i empreses de fins a 3 persones. Per a ús institucional pot caldre una llicència d’empresa: <https://remotion.dev/license>.
 
+### Vídeos des d’un prompt
+
+Explica de què vols el vídeo i Claude el munta amb motion graphics (text animat, icones, esquemes i xifres), en castellà. Necessita el servidor local. Té tres passos, i cadascun es valida abans del següent:
+
+1. **Guió.** Claude escriu les escenes: què es diu (narració) i què es veu. Les edites, reordenes, afegeixes o lleves, o fas que el reescriga amb un prompt nou.
+2. **Escenes.** Claude tria per a cada escena un disseny del catàleg (títol, idea clau, llista, xifra, comparació, passos, cita, graella d’icones, gràfic de barres o línia de temps) i n’escriu els textos; es genera la veu. Cada escena es veu animada i amb veu al moment. Pots editar-ne el disseny i els textos, demanar-li canvis a Claude amb una frase («fes-ho amb passos», «menys text») o aprovar-la.
+3. **Vídeo.** Remotion el renderitza amb la plantilla d’estil triada (les mateixes dels videotutorials), la veu, els subtítols i una barra de progrés; ffmpeg deixa el volum a −16 LUFS. També genera SRT, VTT i miniatura.
+
+La veu fa servir els mateixos motors que els videotutorials (Kokoro, F5-TTS, ElevenLabs o VoiceStudio) i només es refà la de les escenes que canvien. Els fitxers viuen a `workspace/explainers/<id>/`.
+
 ## Requisits del servidor local
 
 - Node 24 o posterior. Executa el TypeScript de `server/` sense compilar.

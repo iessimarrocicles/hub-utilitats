@@ -12,6 +12,8 @@ import { RulesPage } from './utilities/reels/pages/RulesPage'
 import { SetupPage } from './utilities/reels/pages/SetupPage'
 import { SkillsPage } from './utilities/reels/pages/SkillsPage'
 import { TutorialsLayout } from './utilities/tutorials/TutorialsLayout'
+import { ExplainerPage } from './utilities/explainers/ExplainerPage'
+import { ExplainersPage } from './utilities/explainers/ExplainersPage'
 import { ProjectsPage as TutorialsProjectsPage } from './utilities/tutorials/pages/ProjectsPage'
 import { TemplatesPage } from './utilities/tutorials/pages/TemplatesPage'
 import { TutorialPage } from './utilities/tutorials/pages/TutorialPage'
@@ -47,6 +49,8 @@ export function App() {
             <Route path="efectes" element={<EffectsPage />} />
             <Route path="regles" element={<RulesPage />} />
           </Route>
+          <Route path="videos" element={<ExplainersPage />} />
+          <Route path="videos/:id" element={<ExplainerPage />} />
           <Route path="tutorials" element={<TutorialsLayout />}>
             <Route index element={<TutorialsProjectsPage />} />
             <Route path="plantilles" element={<TemplatesPage />} />

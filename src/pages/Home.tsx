@@ -16,7 +16,8 @@ export function Home() {
         Eines per a la feina de cada dia. Tot funciona en aquest ordinador i les dades es guarden al navegador.
       </p>
 
-      <div className="mt-10 grid gap-4 md:grid-cols-[2fr_1fr]">
+      {/* Columnes iguals: amb més d'una utilitat, 2fr/1fr les alternava entre ampla i estreta. */}
+      <div className="mt-10 grid gap-4 md:grid-cols-2">
         {UTILITIES.map((u) => (
           <Link
             key={u.id}

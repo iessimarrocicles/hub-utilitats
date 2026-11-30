@@ -13,7 +13,7 @@ import { normalizeLoudness } from '../media.ts'
 
 const ENTRY = path.join(ROOT, 'video', 'Root.tsx')
 const BUNDLE_DIR = path.join(WORKSPACE, 'remotion-bundle')
-const SOURCE_DIRS = [path.join(ROOT, 'video'), path.join(ROOT, 'src', 'utilities', 'tutorials')]
+const SOURCE_DIRS = [path.join(ROOT, 'video'), path.join(ROOT, 'src', 'utilities', 'tutorials'), path.join(ROOT, 'src', 'utilities', 'explainers')]
 
 /** Empremta dels fitxers de la composició: només es torna a empaquetar si han canviat. */
 async function sourcesHash(): Promise<string> {
@@ -50,7 +50,7 @@ export async function ensureBundle(stage?: (s: string) => void): Promise<string>
  * Navegador per al render. El «headless shell» de Playwright fa les captures de fotograma
  * fins a 5 vegades més ràpid que el Chromium complet; si no hi és, s'usa el complet.
  */
-function renderBrowser(): { browserExecutable: string; chromeMode: 'headless-shell' | 'chrome-for-testing' } {
+export function renderBrowser(): { browserExecutable: string; chromeMode: 'headless-shell' | 'chrome-for-testing' } {
   if (BROWSER_PATH) return { browserExecutable: BROWSER_PATH, chromeMode: 'chrome-for-testing' }
   const root = process.env.PLAYWRIGHT_BROWSERS_PATH || path.join(process.env.LOCALAPPDATA ?? os.homedir(), 'ms-playwright')
   try {
