@@ -7,7 +7,8 @@ export default defineConfig({
   // Rutes relatives: funciona igual en local i a GitHub Pages (/<repo>/).
   base: './',
   plugins: [react(), tailwindcss()],
-  // workspace/ és del servidor (vídeos, perfil del navegador): vigilar-lo recarregava la web.
-  server: { watch: { ignored: ['**/workspace/**'] } },
+  // workspace/ (vídeos, perfil del navegador), l'entorn de Python i HyperFrames no formen part de la web.
+  // Vigilar-los recarregava la web, gasta recursos i, en Windows, bloqueja les carpetes i impedeix esborrar-les.
+  server: { watch: { ignored: ['**/workspace/**', '**/.venv/**', '**/hyperframes/**'] } },
   test: { environment: 'jsdom' },
 })

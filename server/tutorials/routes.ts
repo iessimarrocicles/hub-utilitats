@@ -249,9 +249,18 @@ export function registerTutorialRoutes(app: Express): void {
     wrap(async (req, res) => {
       const p = await project(req)
       if (runningJob(p.id)) throw fail(409, 'Espera que acabe la tasca en marxa.')
+      const dir = tutorialDir(p.id)
       const trash = path.join(TMP_DIR, `esborrat-${p.id}`)
-      await rename(tutorialDir(p.id), trash)
-      await rm(trash, { recursive: true, force: true })
+      try {
+        // Primer es mou: la llista deixa de mostrar-lo encara que l'esborrat tarde.
+        await rename(dir, trash)
+        await rm(trash, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 })
+      } catch {
+        // En Windows, un altre programa (antivirus, explorador, vigilant de fitxers) pot impedir moure la carpeta.
+        await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 400 }).catch((err: Error) => {
+          throw fail(409, `No s’ha pogut esborrar: algun programa té oberts fitxers del tutorial. Tanca’ls i torna-ho a provar. (${err.message.split('\n')[0]})`)
+        })
+      }
       res.json({ ok: true })
     }),
   )
