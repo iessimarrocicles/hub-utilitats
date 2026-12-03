@@ -37,6 +37,8 @@ export interface TutorialMeta {
   kokoroVoices: { id: string; name: string }[]
   f5Voices: string[]
   session: boolean
+  /** Paquets de marca (capçalera i crèdits), amb si els vídeos estan al servidor. */
+  brandPacks?: { id: string; name: string; description: string; introSeconds?: number; outroSeconds?: number; ready: boolean; detail: string }[]
 }
 
 export const tutorialsApi = {

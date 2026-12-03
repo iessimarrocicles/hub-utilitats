@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CompositionInput, Storyboard } from '../../src/utilities/tutorials/types.ts'
 import { balanceLines, COVER_SECONDS, coverMinutes, coverText, estimateSeconds, fitSize, minutesLabel, projectCover } from './cover.ts'
-import { buildTimeline } from './timeline.ts'
+import { buildTimeline, DURATIONS } from './timeline.ts'
 
 const board: Storyboard = {
   title: 'Cómo usar Leonardo.ai',
@@ -88,7 +88,7 @@ describe('balanceLines', () => {
 })
 
 describe('portada a la línia de temps', () => {
-  const input: Pick<CompositionInput, 'storyboard' | 'capture' | 'audio' | 'graphics' | 'cover'> = {
+  const input: Pick<CompositionInput, 'storyboard' | 'capture' | 'audio' | 'graphics' | 'cover' | 'brand'> = {
     storyboard: board,
     capture: {
       file: 'c.mp4',
@@ -122,5 +122,22 @@ describe('portada a la línia de temps', () => {
   it('si la portada només és per a la imatge, el vídeo no canvia', () => {
     const t = buildTimeline({ ...input, cover: { title: 'X', subtitle: '', brand: 'B', inVideo: false } })
     expect(t.segments[0].kind).toBe('capture')
+  })
+
+  it('amb paquet de marca, la capçalera va abans de la portada i els crèdits tanquen el vídeo', () => {
+    const t = buildTimeline({
+      ...input,
+      graphics: ['outro'],
+      cover: { title: 'X', subtitle: '', brand: 'B', inVideo: true },
+      brand: { intro: { src: 'cap.mp4', seconds: 10 }, outro: { src: 'cred.mp4', seconds: 3.92 } },
+    })
+    expect(t.segments.map((s) => s.kind)).toEqual(['brand-intro', 'cover', 'capture', 'outro', 'brand-outro'])
+    expect(t.segments[0]).toEqual({ kind: 'brand-intro', from: 0, duration: 10 })
+    expect(t.segments[1].from).toBe(10)
+    // La veu es desplaça la capçalera i la portada.
+    expect(t.voices[0].at).toBeCloseTo(10 + COVER_SECONDS + 0.15)
+    const last = t.segments.at(-1)!
+    expect(last.from + last.duration).toBeCloseTo(t.duration)
+    expect(t.duration).toBeCloseTo(10 + COVER_SECONDS + 5 + DURATIONS.outro + 3.92)
   })
 })

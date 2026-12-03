@@ -216,6 +216,14 @@ export interface GenerateSettings {
   graphics: GraphicId[]
   /** Mostra la miniatura els primers segons del vídeo. Per defecte, sí. */
   coverInVideo?: boolean
+  /** Paquet de marca (capçalera i crèdits d'una institució), p. ex. «cefire-ia». */
+  brandPack?: string
+}
+
+/** Clips d'un paquet de marca ja resolts a URL, amb la seua durada. */
+export type BrandClips = {
+  intro?: { src: string; seconds: number }
+  outro?: { src: string; seconds: number }
 }
 
 export interface TutorialProject {
@@ -266,6 +274,8 @@ export type CompositionInput = {
   clips?: { intro?: string; outro?: string }
   /** Miniatura: textos, imatge sense fons i si ix a l'inici del vídeo. */
   cover?: CoverInput
+  /** Capçalera i crèdits d'un paquet de marca: el primer i l'últim del vídeo. */
+  brand?: BrandClips
 }
 
 /** Dades de la composició «Cover» (la miniatura com a imatge fixa). */

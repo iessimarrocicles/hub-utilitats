@@ -17,6 +17,9 @@ export function Tutorial(input: CompositionInput) {
       {timeline.segments.map((s, i) => (
         <Sequence key={i} from={toFrames(s.from)} durationInFrames={Math.max(1, toFrames(s.duration))} premountFor={30}>
           <Transition kind={t.transition} duration={s.duration} first={i === 0}>
+            {/* Capçalera i crèdits de la institució: amb el seu so, tal com venen. */}
+            {s.kind === 'brand-intro' && input.brand?.intro && <OffthreadVideo src={input.brand.intro.src} />}
+            {s.kind === 'brand-outro' && input.brand?.outro && <OffthreadVideo src={input.brand.outro.src} />}
             {s.kind === 'cover' && input.cover && <Cover cover={input.cover} seconds={input.cover.seconds ?? timeline.duration} />}
             {s.kind === 'intro' &&
               (input.clips?.intro ? <OffthreadVideo src={input.clips.intro} muted /> : <Intro t={t} board={input.storyboard} duration={s.duration} />)}

@@ -5,7 +5,8 @@ import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { BUILTIN_TEMPLATES, GRAPHICS } from '../../src/utilities/tutorials/catalog.ts'
 import { TTS_ENGINES, type CoverText, type GenerateSettings, type StyleTemplate, type TutorialProject, type VoiceOptions } from '../../src/utilities/tutorials/types.ts'
-import { ELEVENLABS_API_KEY, PY_DIR, SESSION_FILE, TMP_DIR, TTS_PYTHON, TUTORIALS_DIR, VOICES_DIR } from '../config.ts'
+import { BRAND_PACKS, findBrandPack } from '../../src/utilities/tutorials/brandPacks.ts'
+import { DOCS_DIR, ELEVENLABS_API_KEY, PY_DIR, SESSION_FILE, TMP_DIR, TTS_PYTHON, TUTORIALS_DIR, VOICES_DIR } from '../config.ts'
 import { latestJob, runningJob, startJob } from '../jobs.ts'
 import { runOk } from '../lib/run.ts'
 import { newId } from '../store.ts'
@@ -50,7 +51,25 @@ function settingsFrom(body: Partial<GenerateSettings> | undefined): GenerateSett
     voice: voiceFrom(body?.voice),
     graphics: (body?.graphics ?? []).filter((g) => ids.has(g)),
     coverInVideo: body?.coverInVideo !== false,
+    brandPack: findBrandPack(body?.brandPack)?.id,
   }
+}
+
+/** Paquets de marca, amb si els seus vídeos estan a documentacio/. */
+function brandPackStatus() {
+  return BRAND_PACKS.map((b) => {
+    const files = [b.intro?.file, b.outro?.file].filter(Boolean) as string[]
+    const missing = files.filter((f) => !existsSync(path.join(DOCS_DIR, b.dir, f)))
+    return {
+      id: b.id,
+      name: b.name,
+      description: b.description,
+      introSeconds: b.intro?.seconds,
+      outroSeconds: b.outro?.seconds,
+      ready: missing.length === 0,
+      detail: missing.length ? `Falten a documentacio/${b.dir}/: ${missing.join(', ')}` : 'Llest',
+    }
+  })
 }
 
 function coverFrom(c: Partial<CoverText> | null | undefined): CoverText | undefined {
@@ -88,6 +107,8 @@ export function registerTutorialRoutes(app: Express): void {
   const upload = multer({ dest: TMP_DIR, limits: { fileSize: 200 * 1024 ** 2 } })
   app.use('/files/tutorials', express.static(TUTORIALS_DIR, { dotfiles: 'deny' }))
   app.use('/files/voices', express.static(VOICES_DIR, { dotfiles: 'deny' }))
+  // Només la carpeta de cada paquet de marca, no tota documentacio/.
+  for (const b of BRAND_PACKS) app.use(`/files/brand/${b.id}`, express.static(path.join(DOCS_DIR, b.dir), { dotfiles: 'deny' }))
 
   // --- Dades per a la interfície ---------------------------------------------
   app.get(
@@ -103,6 +124,7 @@ export function registerTutorialRoutes(app: Express): void {
         kokoroVoices: KOKORO_SPANISH_VOICES,
         f5Voices: voices,
         session: existsSync(SESSION_FILE),
+        brandPacks: brandPackStatus(),
       })
     }),
   )

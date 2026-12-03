@@ -15,6 +15,8 @@ export const DURATIONS = { intro: 4.2, chapterCard: 2.4, summary: 6.5, outro: 4.
 export const VOICE_DELAY = 0.15
 
 export type Segment =
+  | { kind: 'brand-intro'; from: number; duration: number }
+  | { kind: 'brand-outro'; from: number; duration: number }
   | { kind: 'cover'; from: number; duration: number }
   | { kind: 'intro'; from: number; duration: number }
   | { kind: 'chapter-card'; from: number; duration: number; chapterIndex: number }
@@ -41,7 +43,7 @@ export interface Timeline {
 
 const has = (g: GraphicId[], id: GraphicId) => g.includes(id)
 
-export function buildTimeline(input: Pick<CompositionInput, 'storyboard' | 'capture' | 'audio' | 'graphics' | 'cover'>): Timeline {
+export function buildTimeline(input: Pick<CompositionInput, 'storyboard' | 'capture' | 'audio' | 'graphics' | 'cover' | 'brand'>): Timeline {
   const { storyboard, capture, audio, graphics } = input
   const segments: Segment[] = []
   const voices: VoiceClip[] = []
@@ -49,6 +51,12 @@ export function buildTimeline(input: Pick<CompositionInput, 'storyboard' | 'capt
   const chapters: Timeline['chapters'] = []
   const audioBy = new Map(audio.map((a) => [a.sceneId, a]))
   let t = 0
+
+  // La capçalera de la institució (p. ex. CEFIRE) va abans de tot, fins i tot de la miniatura.
+  if (input.brand?.intro) {
+    segments.push({ kind: 'brand-intro', from: t, duration: input.brand.intro.seconds })
+    t += input.brand.intro.seconds
+  }
 
   // La miniatura obri el vídeo, abans de la intro.
   if (input.cover?.inVideo) {
@@ -91,6 +99,11 @@ export function buildTimeline(input: Pick<CompositionInput, 'storyboard' | 'capt
   if (has(graphics, 'outro')) {
     segments.push({ kind: 'outro', from: t, duration: DURATIONS.outro })
     t += DURATIONS.outro
+  }
+  // Els crèdits de la institució tanquen el vídeo, després del tancament propi.
+  if (input.brand?.outro) {
+    segments.push({ kind: 'brand-outro', from: t, duration: input.brand.outro.seconds })
+    t += input.brand.outro.seconds
   }
   return { segments, voices, duration: t, sceneStart, chapters }
 }

@@ -9,7 +9,8 @@ import { JobProgress } from '../../reels/auto/components'
 import { serverFileUrl, tutorialFileUrl, tutorialsApi, useTutorialJob, type TutorialMeta } from '../api'
 import { PER_SCENE_GRAPHICS } from '../catalog'
 import { TTS_ENGINES } from '../types'
-import type { Action, CompositionInput, GenerateSettings, GraphicId, Scene, Storyboard, StyleTemplate, TtsEngineId, TutorialProject, VideoFormat } from '../types'
+import { brandFilePath, findBrandPack } from '../brandPacks'
+import type { Action, BrandClips, CompositionInput, GenerateSettings, GraphicId, Scene, Storyboard, StyleTemplate, TtsEngineId, TutorialProject, VideoFormat } from '../types'
 import { CoverPanel } from './CoverPanel'
 import { STATUS } from './ProjectsPage'
 import { projectCover } from '../../../../video/lib/cover'
@@ -326,6 +327,24 @@ function GeneratePanel({ project, meta, busy, onJob, onError, onSaved }: PanelPr
           </span>
         </label>
 
+        {(meta.brandPacks ?? []).map((b) => (
+          <label key={b.id} className={`flex items-start gap-2 text-sm ${b.ready ? 'cursor-pointer' : 'opacity-60'}`}>
+            <input
+              type="checkbox"
+              className="mt-1"
+              disabled={!b.ready}
+              checked={s.brandPack === b.id}
+              onChange={(e) => setS((x) => ({ ...x, brandPack: e.target.checked ? b.id : undefined }))}
+            />
+            <span>
+              <span className="font-semibold">Vídeo per al {b.name}</span>
+              <span className="block text-xs text-muted">
+                {b.ready ? `${b.description} Afegeix ${Math.round((b.introSeconds ?? 0) + (b.outroSeconds ?? 0))} s al vídeo.` : b.detail}
+              </span>
+            </span>
+          </label>
+        ))}
+
         <LivePreview project={project} template={template} settings={s} />
 
         <div className="flex flex-wrap items-center gap-3">
@@ -359,6 +378,14 @@ function TemplateSwatch({ t }: { t: StyleTemplate }) {
   )
 }
 
+/** Capçalera i crèdits del paquet de marca, servits pel servidor local, per a la previsualització. */
+function previewBrand(id: string | undefined): BrandClips | undefined {
+  const pack = findBrandPack(id)
+  if (!pack) return undefined
+  const clip = (c: { file: string; seconds: number } | undefined) => (c ? { src: serverFileUrl(brandFilePath(pack, c.file)), seconds: c.seconds } : undefined)
+  return { intro: clip(pack.intro), outro: clip(pack.outro) }
+}
+
 /** Previsualització en directe amb Remotion: canvia la plantilla o els graphics i es veu al moment. */
 function LivePreview({ project, template, settings }: { project: TutorialProject; template: StyleTemplate; settings: GenerateSettings }) {
   const input = useMemo<CompositionInput | null>(() => {
@@ -376,8 +403,9 @@ function LivePreview({ project, template, settings }: { project: TutorialProject
         image: project.coverImage ? tutorialFileUrl(project.id, project.coverImage.file, project.coverImage.updatedAt) : undefined,
         inVideo: settings.coverInVideo !== false,
       },
+      brand: previewBrand(settings.brandPack),
     }
-  }, [project, template, settings.graphics, settings.format, settings.coverInVideo])
+  }, [project, template, settings.graphics, settings.format, settings.coverInVideo, settings.brandPack])
 
   if (!input) {
     return (

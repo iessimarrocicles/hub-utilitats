@@ -27,6 +27,8 @@ export const PYTHON = process.env.HUB_PYTHON ?? 'python'
 
 // --- Videotutorials ---------------------------------------------------------
 export const ROOT = root
+/** Material de referència i de tercers (no es publica): plantilles, paquets de marca… */
+export const DOCS_DIR = path.join(root, 'documentacio')
 export const TUTORIALS_DIR = path.join(WORKSPACE, 'tutorials')
 /** Vídeos fets a partir d'un prompt. */
 export const EXPLAINERS_DIR = path.join(WORKSPACE, 'explainers')

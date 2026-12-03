@@ -3,10 +3,11 @@ import { existsSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
 import { runOk } from '../lib/run.ts'
-import type { CompositionInput, CoverInput, GenerateSettings, SceneAudio, Storyboard, StyleTemplate, TutorialProject } from '../../src/utilities/tutorials/types.ts'
+import { brandFilePath, findBrandPack } from '../../src/utilities/tutorials/brandPacks.ts'
+import type { BrandClips, CompositionInput, CoverInput, GenerateSettings, SceneAudio, Storyboard, StyleTemplate, TutorialProject } from '../../src/utilities/tutorials/types.ts'
 import { BUILTIN_TEMPLATES } from '../../src/utilities/tutorials/catalog.ts'
 import { estimateSeconds, projectCover } from '../../video/lib/cover.ts'
-import { PORT } from '../config.ts'
+import { DOCS_DIR, PORT } from '../config.ts'
 import type { JobContext } from '../jobs.ts'
 import { analyzePage } from './analyze.ts'
 import { captureStoryboard } from './capture.ts'
@@ -110,7 +111,20 @@ export async function compositionInput(p: TutorialProject, settings: GenerateSet
     graphics: settings.graphics,
     format: settings.format,
     cover: coverInput(p, settings.coverInVideo !== false),
+    brand: brandClips(settings.brandPack),
   }
+}
+
+/** Capçalera i crèdits del paquet de marca triat, servits pel servidor local. Si falten els vídeos, s'atura amb un missatge clar. */
+export function brandClips(id: string | undefined): BrandClips | undefined {
+  const pack = findBrandPack(id)
+  if (!pack) return undefined
+  const clip = (c: { file: string; seconds: number } | undefined) => {
+    if (!c) return undefined
+    if (!existsSync(path.join(DOCS_DIR, pack.dir, c.file))) throw new Error(`Falta el vídeo ${c.file} a documentacio/${pack.dir}/ (paquet «${pack.name}»).`)
+    return { src: `http://127.0.0.1:${PORT}${brandFilePath(pack, c.file)}`, seconds: c.seconds }
+  }
+  return { intro: clip(pack.intro), outro: clip(pack.outro) }
 }
 
 /** Dades de la miniatura d'un projecte: textos, imatge sense fons i si ix al vídeo. */
