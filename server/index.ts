@@ -9,6 +9,7 @@ import path from 'node:path'
 import type { BrandProfile } from '../src/utilities/reels/model.ts'
 import type { EditPlan, ServerProject } from '../src/utilities/reels/auto/types.ts'
 import { claudeVersion } from './claude.ts'
+import { registerClipRoutes } from './clips/routes.ts'
 import { registerExplainerRoutes } from './explainers/routes.ts'
 import { registerTutorialRoutes } from './tutorials/routes.ts'
 import { ALLOWED_ORIGINS, PORT, PROJECTS_DIR, REFERENCES_DIR, TMP_DIR, WORKSPACE } from './config.ts'
@@ -285,6 +286,7 @@ app.get(
 
 registerTutorialRoutes(app)
 registerExplainerRoutes(app)
+registerClipRoutes(app)
 
 app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
   console.error(err)

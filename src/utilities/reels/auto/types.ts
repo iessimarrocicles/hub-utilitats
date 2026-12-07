@@ -2,6 +2,7 @@
 
 import type { ExplainerJobKind } from '../../explainers/types'
 import type { TutorialJobKind } from '../../tutorials/types'
+import type { ClipJobKind } from '../../clips/types'
 
 export type RemovedKind = 'equivocacio' | 'repeticio' | 'muletilla' | 'silenci' | 'altres'
 export type SegmentKind = 'contingut' | RemovedKind
@@ -90,7 +91,7 @@ export interface ServerProject {
   notices?: string[]
 }
 
-export type JobKind = 'look' | 'auto' | 'preview' | 'final' | TutorialJobKind | ExplainerJobKind
+export type JobKind = 'look' | 'auto' | 'preview' | 'final' | TutorialJobKind | ExplainerJobKind | ClipJobKind
 
 export interface Job {
   id: string

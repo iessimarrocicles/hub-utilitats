@@ -11,6 +11,7 @@ import { ProjectsPage } from './utilities/reels/pages/ProjectsPage'
 import { RulesPage } from './utilities/reels/pages/RulesPage'
 import { SetupPage } from './utilities/reels/pages/SetupPage'
 import { SkillsPage } from './utilities/reels/pages/SkillsPage'
+import { ClipsPage } from './utilities/clips/ClipsPage'
 import { TutorialsLayout } from './utilities/tutorials/TutorialsLayout'
 import { ExplainerPage } from './utilities/explainers/ExplainerPage'
 import { ExplainersPage } from './utilities/explainers/ExplainersPage'
@@ -51,6 +52,7 @@ export function App() {
           </Route>
           <Route path="videos" element={<ExplainersPage />} />
           <Route path="videos/:id" element={<ExplainerPage />} />
+          <Route path="clips" element={<ClipsPage />} />
           <Route path="tutorials" element={<TutorialsLayout />}>
             <Route index element={<TutorialsProjectsPage />} />
             <Route path="plantilles" element={<TemplatesPage />} />

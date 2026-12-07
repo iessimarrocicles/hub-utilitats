@@ -54,7 +54,12 @@ export const VOICESTUDIO_MODEL = process.env.HUB_VOICESTUDIO_MODEL ?? 'tts-1'
 /** Navegador per a capturar. Buit = el Chromium de Playwright. */
 export const BROWSER_PATH = process.env.HUB_BROWSER_PATH ?? ''
 
+// --- Biblioteca de clips -----------------------------------------------------
+/** On es guarden els clips. Pot ser un altre disc (HUB_CLIPS_DIR a .env). */
+export const CLIPS_DIR = path.resolve(process.env.HUB_CLIPS_DIR ?? path.join(WORKSPACE, 'clips'))
+export const ENV_FILE = path.join(root, '.env')
+
 /** Orígens que poden parlar amb el servidor. */
 export const ALLOWED_ORIGINS = [/^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/, /^https:\/\/iessimarrocicles\.github\.io$/]
 
-for (const dir of [WORKSPACE, REFERENCES_DIR, PROJECTS_DIR, FONTS_DIR, TMP_DIR, TUTORIALS_DIR, EXPLAINERS_DIR, MODELS_DIR, VOICES_DIR]) mkdirSync(dir, { recursive: true })
+for (const dir of [WORKSPACE, REFERENCES_DIR, PROJECTS_DIR, FONTS_DIR, TMP_DIR, TUTORIALS_DIR, EXPLAINERS_DIR, MODELS_DIR, VOICES_DIR, CLIPS_DIR]) mkdirSync(dir, { recursive: true })

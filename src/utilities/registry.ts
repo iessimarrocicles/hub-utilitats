@@ -1,4 +1,4 @@
-import { Clapperboard, MonitorPlay, Sparkles, type LucideIcon } from 'lucide-react'
+import { Clapperboard, Film, MonitorPlay, Sparkles, type LucideIcon } from 'lucide-react'
 
 /**
  * Totes les utilitats del hub. Per a afegir-ne una de nova:
@@ -33,5 +33,12 @@ export const UTILITIES: Utility[] = [
     description: 'Explica de què vols el vídeo: valides el guió, després cada escena amb motion graphics i veu, i es crea el vídeo.',
     path: '/videos',
     icon: Sparkles,
+  },
+  {
+    id: 'clips',
+    name: 'Biblioteca de clips',
+    description: 'Busca vídeos amb llicència lliure a Pexels i Pixabay o puja els teus, i guarda’ls per als vídeos des d’un prompt.',
+    path: '/clips',
+    icon: Film,
   },
 ]
