@@ -7,14 +7,14 @@ import { startJob } from '../jobs.ts'
 import { setEnvVar } from '../lib/env.ts'
 import { removeIfExists } from '../media.ts'
 import { isSafeId, newId } from '../store.ts'
-import { attributionFor, fetchForImport, searchSource, SOURCE_INFO, sourceKey } from './sources.ts'
+import { attributionFor, fetchForImport, needsKey, searchSource, SOURCE_INFO, sourceReady, USER_AGENT } from './sources.ts'
 import { addClip, download, listClips, MEDIA_DIR, prepareClip, removeClip, updateClip, usage } from './store.ts'
 
 type Handler = (req: Request, res: Response) => Promise<unknown>
 const wrap = (h: Handler) => (req: Request, res: Response, next: NextFunction) => h(req, res).catch(next)
 const fail = (status: number, msg: string) => Object.assign(new Error(msg), { status })
 const text = (v: unknown, n: number) => String(v ?? '').slice(0, n).trim()
-const SOURCES: StockSource[] = ['pexels', 'pixabay']
+const SOURCES: StockSource[] = ['pexels', 'pixabay', 'wikimedia']
 const VIDEO_EXT = /\.(mov|mp4|m4v|webm|mkv|avi)$/i
 
 function tagsFrom(v: unknown): string[] {
@@ -42,10 +42,9 @@ export function registerClipRoutes(app: Express): void {
       const clips = await listClips()
       const meta: ClipsMeta = {
         dir: CLIPS_DIR,
-        sources: {
-          pexels: { ready: !!sourceKey('pexels'), name: SOURCE_INFO.pexels.name, keyUrl: SOURCE_INFO.pexels.keyUrl },
-          pixabay: { ready: !!sourceKey('pixabay'), name: SOURCE_INFO.pixabay.name, keyUrl: SOURCE_INFO.pixabay.keyUrl },
-        },
+        sources: Object.fromEntries(
+          SOURCES.map((s) => [s, { ready: sourceReady(s), name: SOURCE_INFO[s].name, needsKey: needsKey(s), keyUrl: SOURCE_INFO[s].keyUrl }]),
+        ) as ClipsMeta['sources'],
         count: clips.length,
         ...(await usage(clips)),
       }
@@ -58,20 +57,21 @@ export function registerClipRoutes(app: Express): void {
     '/api/clips/keys/:source',
     wrap(async (req, res) => {
       const source = req.params.source as StockSource
-      if (!SOURCES.includes(source)) throw fail(400, 'Font desconeguda.')
+      const envVar = SOURCES.includes(source) ? SOURCE_INFO[source].envVar : undefined
+      if (!envVar) throw fail(400, 'Aquesta font no necessita clau.')
       const key = text((req.body as { key?: string }).key, 200)
       if (!/^[A-Za-z0-9-]{10,200}$/.test(key)) throw fail(400, 'Això no sembla una clau: només lletres, números i guions.')
       // Prova la clau abans de desar-la.
-      const previous = process.env[SOURCE_INFO[source].envVar]
-      process.env[SOURCE_INFO[source].envVar] = key
+      const previous = process.env[envVar]
+      process.env[envVar] = key
       try {
         await searchSource(source, 'nature', 1)
       } catch (err) {
-        if (previous == null) delete process.env[SOURCE_INFO[source].envVar]
-        else process.env[SOURCE_INFO[source].envVar] = previous
+        if (previous == null) delete process.env[envVar]
+        else process.env[envVar] = previous
         throw fail(400, `${SOURCE_INFO[source].name}: ${(err as Error).message}`)
       }
-      await setEnvVar(SOURCE_INFO[source].envVar, key)
+      await setEnvVar(envVar, key)
       res.json({ ok: true })
     }),
   )
@@ -85,8 +85,8 @@ export function registerClipRoutes(app: Express): void {
       const q = text(req.query.q, 200)
       if (q.length < 2) throw fail(400, 'Escriu què busques.')
       const page = Math.min(50, Math.max(1, Number(req.query.page ?? 1) || 1))
-      const wanted = SOURCES.filter((s) => (req.query.source ? req.query.source === s : true) && sourceKey(s))
-      if (wanted.length === 0) throw fail(400, 'Cal la clau de Pexels o de Pixabay per a buscar.')
+      const wanted = SOURCES.filter((s) => (req.query.source ? req.query.source === s : true) && sourceReady(s))
+      if (wanted.length === 0) throw fail(400, 'Aquesta font necessita una clau.')
       const library = await listClips()
       const known = new Map(library.filter((c) => c.sourceId).map((c) => [`${c.source}:${c.sourceId}`, c.id]))
       const errors: Partial<Record<StockSource, string>> = {}
@@ -125,7 +125,7 @@ export function registerClipRoutes(app: Express): void {
         try {
           ctx.stage(`Demanant el vídeo a ${SOURCE_INFO[source].name}`, 0.02)
           const { candidate: c, downloadUrl } = await fetchForImport(source, sourceId)
-          const src = await download(downloadUrl, id, ctx, [0.05, 0.6])
+          const src = await download(downloadUrl, id, ctx, [0.05, 0.6], { 'User-Agent': USER_AGENT })
           const media = await prepareClip(src, id, ctx)
           await addClip({
             id,
@@ -138,7 +138,7 @@ export function registerClipRoutes(app: Express): void {
             author: c.author,
             authorUrl: c.authorUrl,
             license: c.license,
-            attribution: attributionFor(source, c.author),
+            attribution: attributionFor(source, c.author, c.license),
             ...media,
             favorite: false,
             addedAt: new Date().toISOString(),

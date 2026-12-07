@@ -9,7 +9,7 @@ import { OWN_LICENSES, type Clip, type ClipCandidate, type ClipsMeta, type Stock
 
 const input = 'w-full rounded-md border border-line bg-sunken px-3 py-2'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const SOURCE_LABEL: Record<Clip['source'], string> = { pexels: 'Pexels', pixabay: 'Pixabay', propi: 'Propi' }
+const SOURCE_LABEL: Record<Clip['source'], string> = { pexels: 'Pexels', pixabay: 'Pixabay', wikimedia: 'Wikimedia', propi: 'Propi' }
 
 export function ClipsPage() {
   const server = useServer()
@@ -18,7 +18,7 @@ export function ClipsPage() {
       <header className="mb-8">
         <h1 className="display text-5xl md:text-7xl">Biblioteca de clips</h1>
         <p className="mt-2 max-w-[64ch] text-muted">
-          Busca vídeos curts amb llicència lliure a Pexels i Pixabay, o puja els teus, i guarda’ls per a usar-los en els vídeos fets des d’un prompt. Cada
+          Busca vídeos curts amb llicència lliure a Pexels, Pixabay i Wikimedia Commons, o puja els teus, i guarda’ls per a usar-los en els vídeos fets des d’un prompt. Cada
           clip recorda d’on ve i a qui s’ha de citar.
         </p>
       </header>
@@ -109,19 +109,19 @@ function Content() {
       </nav>
       {tab === 'biblioteca' && <LibraryTab clips={clips} onChange={load} onSearch={() => setTab('buscar')} />}
       {tab === 'buscar' &&
-        (anyKey ? <SearchTab jobs={jobs} track={track} /> : <Notice>Per a buscar cal almenys una clau, de Pexels o de Pixabay (a dalt).</Notice>)}
+        (anyKey ? <SearchTab meta={meta} jobs={jobs} track={track} /> : <Notice>No hi ha cap font disponible.</Notice>)}
       {tab === 'pujar' && <UploadTab jobs={jobs} track={track} />}
     </>
   )
 }
 
 function KeysPanel({ meta, onSaved }: { meta: ClipsMeta; onSaved: () => void }) {
-  const missing = (Object.keys(meta.sources) as StockSource[]).filter((s) => !meta.sources[s].ready)
+  const missing = (Object.keys(meta.sources) as StockSource[]).filter((s) => meta.sources[s].needsKey && !meta.sources[s].ready)
   if (missing.length === 0) return null
   return (
     <Section
       title="Claus de les fonts"
-      intro="Pexels i Pixabay donen una clau gratuïta en dos minuts: crea un compte, demana la clau d’API i enganxa-la ací. Es guarda només al teu ordinador (.env)."
+      intro="Wikimedia Commons ja funciona sense clau. Pexels i Pixabay donen una clau gratuïta: crea un compte, demana la clau d’API i enganxa-la ací. Es guarda només al teu ordinador (.env)."
     >
       <div className="grid gap-4 md:grid-cols-2">
         {missing.map((s) => (
@@ -152,6 +152,7 @@ function KeyForm({ source, info, onSaved }: { source: StockSource; info: ClipsMe
   return (
     <form onSubmit={save} className="space-y-2 rounded-lg border border-line bg-sunken p-4">
       <p className="font-semibold">{info.name}</p>
+      {source === 'pexels' && <p className="text-sm text-muted">Ara mateix Pexels no dona claus noves. Quan les tornen a obrir, només caldrà enganxar-la ací.</p>}
       <a href={info.keyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-accent">
         Aconseguir la clau <ExternalLink size={14} />
       </a>
@@ -168,7 +169,7 @@ function KeyForm({ source, info, onSaved }: { source: StockSource; info: ClipsMe
 
 // --- Cerca --------------------------------------------------------------------
 
-function SearchTab({ jobs, track }: { jobs: Record<string, Job>; track: (k: string, j: Job) => void }) {
+function SearchTab({ meta, jobs, track }: { meta: ClipsMeta; jobs: Record<string, Job>; track: (k: string, j: Job) => void }) {
   const [q, setQ] = useState('')
   const [source, setSource] = useState<'' | StockSource>('')
   const [results, setResults] = useState<ClipCandidate[]>([])
@@ -195,7 +196,7 @@ function SearchTab({ jobs, track }: { jobs: Record<string, Job>; track: (k: stri
   }
 
   return (
-    <Section title="Buscar clips" intro="Totes les fonts tenen llicència per a reutilitzar els vídeos. En anglés trobaràs molts més resultats (classroom, teacher, laptop…).">
+    <Section title="Buscar clips" intro="Totes les fonts tenen llicència per a reutilitzar els vídeos; els de Wikimedia sovint obliguen a citar l’autor, i els crèdits es posaran sols. En anglés trobaràs molts més resultats (classroom, teacher, laptop…).">
       <form
         className="flex flex-wrap gap-2"
         onSubmit={(e) => {
@@ -203,11 +204,16 @@ function SearchTab({ jobs, track }: { jobs: Record<string, Job>; track: (k: stri
           void run(1)
         }}
       >
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Per exemple: students working on laptops" className={`${input} min-w-0 flex-1`} aria-label="Què busques" />
-        <select value={source} onChange={(e) => setSource(e.target.value as '' | StockSource)} className="rounded-md border border-line bg-sunken px-3 py-2" aria-label="Font">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Per exemple: students working on laptops" className="min-w-0 flex-1 basis-64 rounded-md border border-line bg-sunken px-3 py-2" aria-label="Què busques" />
+        <select value={source} onChange={(e) => setSource(e.target.value as '' | StockSource)} className="rounded-md border border-line bg-sunken px-3 py-2" style={{ width: 'auto' }} aria-label="Font">
           <option value="">Totes les fonts</option>
-          <option value="pexels">Pexels</option>
-          <option value="pixabay">Pixabay</option>
+          {(Object.keys(meta.sources) as StockSource[])
+            .filter((s) => meta.sources[s].ready)
+            .map((s) => (
+              <option key={s} value={s}>
+                {meta.sources[s].name}
+              </option>
+            ))}
         </select>
         <Button type="submit" variant="primary" disabled={busy || q.trim().length < 2}>
           {busy ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />} Buscar
@@ -337,7 +343,7 @@ function LibraryTab({ clips, onChange, onSearch }: { clips: Clip[]; onChange: ()
   return (
     <Section title="La teua biblioteca">
       <div className="flex flex-wrap items-center gap-3">
-        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtra per títol, etiqueta o autor" className={`${input} min-w-0 flex-1`} aria-label="Filtrar clips" />
+        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtra per títol, etiqueta o autor" className="min-w-0 flex-1 basis-64 rounded-md border border-line bg-sunken px-3 py-2" aria-label="Filtrar clips" />
         <label className="inline-flex items-center gap-2 text-sm">
           <input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> Només preferits
         </label>

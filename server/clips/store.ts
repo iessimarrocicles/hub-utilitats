@@ -90,9 +90,9 @@ export function tmpFile(id: string, ext = '.src'): string {
 }
 
 /** Descarrega a la carpeta temporal de la biblioteca (no al disc C:), amb progrés. */
-export async function download(url: string, id: string, ctx: JobContext, range: [number, number]): Promise<string> {
+export async function download(url: string, id: string, ctx: JobContext, range: [number, number], headers?: Record<string, string>): Promise<string> {
   await mkdir(TMP, { recursive: true })
-  const res = await fetch(url, { signal: AbortSignal.timeout(15 * 60_000) })
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(15 * 60_000) })
   if (!res.ok || !res.body) throw new Error(`No s’ha pogut descarregar el vídeo (error ${res.status}).`)
   const total = Number(res.headers.get('content-length') ?? 0)
   if (total > 2 * 1024 ** 3) throw new Error('El vídeo passa de 2 GB.')

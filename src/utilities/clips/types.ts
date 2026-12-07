@@ -1,6 +1,6 @@
 /** Biblioteca de clips: vídeos curts amb llicència per a usar als vídeos fets des d'un prompt. */
 
-export type StockSource = 'pexels' | 'pixabay'
+export type StockSource = 'pexels' | 'pixabay' | 'wikimedia'
 export type ClipSource = StockSource | 'propi'
 
 export interface ClipLicense {
@@ -59,7 +59,7 @@ export interface ClipCandidate {
 
 export interface ClipsMeta {
   dir: string
-  sources: Record<StockSource, { ready: boolean; name: string; keyUrl: string }>
+  sources: Record<StockSource, { ready: boolean; name: string; needsKey: boolean; keyUrl?: string }>
   count: number
   bytes: number
   freeBytes: number | null

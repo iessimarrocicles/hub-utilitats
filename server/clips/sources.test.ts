@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { attributionFor, pexelsCandidate, pickPexelsFile, pickPixabayFile, pixabayCandidate, titleFromPexelsUrl, type PexelsVideo, type PixabayHit } from './sources'
+import {
+  attributionFor,
+  pexelsCandidate,
+  pickPexelsFile,
+  pickPixabayFile,
+  pickWikimediaFile,
+  pixabayCandidate,
+  plainText,
+  titleFromPexelsUrl,
+  wikimediaCandidate,
+  type PexelsVideo,
+  type PixabayHit,
+  type WikiPage,
+} from './sources'
 
 const pexels: PexelsVideo = {
   id: 123,
@@ -69,9 +82,69 @@ describe('Pixabay', () => {
   })
 })
 
+const wiki: WikiPage = {
+  pageid: 149573529,
+  title: 'File:Students in a classroom.webm',
+  imageinfo: [
+    {
+      url: 'https://upload.wikimedia.org/original.webm',
+      descriptionurl: 'https://commons.wikimedia.org/wiki/File:Students_in_a_classroom.webm',
+      thumburl: 'https://upload.wikimedia.org/thumb.jpg',
+      width: 3840,
+      height: 2160,
+      duration: 53.7,
+      extmetadata: {
+        ObjectName: { value: 'Students in a classroom' },
+        Artist: { value: '<a href="//commons.wikimedia.org/wiki/User:Joan">Joan &amp; Maria</a>' },
+        LicenseShortName: { value: 'CC BY-SA 4.0' },
+        LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' },
+        AttributionRequired: { value: 'true' },
+        Categories: { value: 'Self-published work|Classrooms in Ghana|Education' },
+      },
+    },
+  ],
+  videoinfo: [
+    {
+      derivatives: [
+        { src: 'https://x/a.1080p.vp9.mpd', type: 'application/dash+xml', width: 1920, height: 1080 },
+        { src: 'https://x/a.240p.vp9.webm', type: 'video/webm; codecs="vp9, opus"', width: 426, height: 240 },
+        { src: 'https://x/a.360p.mpeg4.mov', type: 'video/quicktime', width: 640, height: 360 },
+        { src: 'https://x/a.1080p.vp9.webm', type: 'video/webm; codecs="vp9, opus"', width: 1920, height: 1080 },
+        { src: 'https://x/a.2160p.vp9.webm', type: 'video/webm; codecs="vp9, opus"', width: 3840, height: 2160 },
+      ],
+    },
+  ],
+}
+
+describe('Wikimedia Commons', () => {
+  it('passa l’HTML a text', () => {
+    expect(plainText('<a href="x">Joan &amp; Maria</a>')).toBe('Joan & Maria')
+  })
+
+  it('baixa la versió WebM de 1080p, no la 4K ni la DASH', () => {
+    expect(pickWikimediaFile(wiki)?.url).toBe('https://x/a.1080p.vp9.webm')
+  })
+
+  it('si no hi ha versions, l’original', () => {
+    expect(pickWikimediaFile({ ...wiki, videoinfo: [] })?.url).toBe('https://upload.wikimedia.org/original.webm')
+  })
+
+  it('porta la llicència, l’autor i les categories útils', () => {
+    const c = wikimediaCandidate(wiki)!
+    expect(c).toMatchObject({ source: 'wikimedia', sourceId: '149573529', title: 'Students in a classroom', author: 'Joan & Maria', duration: 53.7 })
+    expect(c.license).toEqual({ name: 'CC BY-SA 4.0', url: 'https://creativecommons.org/licenses/by-sa/4.0', attributionRequired: true })
+    expect(c.preview).toBe('https://x/a.240p.vp9.webm')
+    expect(c.tags).toEqual(['classrooms in ghana', 'education'])
+  })
+})
+
 describe('atribució', () => {
   it('cita autor i plataforma', () => {
     expect(attributionFor('pexels', 'Ana Pérez')).toBe('Vídeo de Ana Pérez a Pexels')
     expect(attributionFor('pixabay', '')).toBe('Vídeo de autor desconegut a Pixabay')
+  })
+
+  it('a Wikimedia hi afig la llicència', () => {
+    expect(attributionFor('wikimedia', 'Joan', { name: 'CC BY-SA 4.0', attributionRequired: true })).toBe('Vídeo de Joan, Wikimedia Commons (CC BY-SA 4.0)')
   })
 })

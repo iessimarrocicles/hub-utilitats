@@ -1,19 +1,32 @@
 import type { ClipCandidate, ClipLicense, StockSource } from '../../src/utilities/clips/types.ts'
 
-/** Les claus es lligen cada vegada perquè es puguen desar des de la interfície sense reiniciar. */
-export const sourceKey = (s: StockSource) => (s === 'pexels' ? process.env.PEXELS_API_KEY : process.env.PIXABAY_API_KEY)?.trim() ?? ''
-
-export const SOURCE_INFO: Record<StockSource, { name: string; keyUrl: string; envVar: string }> = {
+export const SOURCE_INFO: Record<StockSource, { name: string; keyUrl?: string; envVar?: string }> = {
   pexels: { name: 'Pexels', keyUrl: 'https://www.pexels.com/api/new/', envVar: 'PEXELS_API_KEY' },
   pixabay: { name: 'Pixabay', keyUrl: 'https://pixabay.com/api/docs/', envVar: 'PIXABAY_API_KEY' },
+  wikimedia: { name: 'Wikimedia Commons' },
 }
 
-export const LICENSES: Record<StockSource, ClipLicense> = {
+/** Les claus es lligen cada vegada perquè es puguen desar des de la interfície sense reiniciar. */
+export const sourceKey = (s: StockSource) => {
+  const env = SOURCE_INFO[s].envVar
+  return env ? (process.env[env]?.trim() ?? '') : ''
+}
+export const needsKey = (s: StockSource) => !!SOURCE_INFO[s].envVar
+export const sourceReady = (s: StockSource) => !needsKey(s) || !!sourceKey(s)
+
+/** Wikimedia demana que els programes s'identifiquen; sense dades personals. */
+export const USER_AGENT = 'hub-utilitats/0.1 (eina local per a fer vídeos educatius)'
+
+export const LICENSES: Record<'pexels' | 'pixabay', ClipLicense> = {
   pexels: { name: 'Llicència de Pexels', url: 'https://www.pexels.com/license/', attributionRequired: false },
   pixabay: { name: 'Llicència de Pixabay', url: 'https://pixabay.com/service/license-summary/', attributionRequired: false },
 }
 
-export const attributionFor = (source: StockSource, author: string) => `Vídeo de ${author || 'autor desconegut'} a ${SOURCE_INFO[source].name}`
+export function attributionFor(source: StockSource, author: string, license?: ClipLicense): string {
+  const who = author || 'autor desconegut'
+  if (source === 'wikimedia') return `Vídeo de ${who}, Wikimedia Commons${license ? ` (${license.name})` : ''}`
+  return `Vídeo de ${who} a ${SOURCE_INFO[source].name}`
+}
 
 /** Un vídeo tal com el torna l'API de Pexels (només els camps que usem). */
 export interface PexelsVideo {
@@ -111,6 +124,111 @@ export function pixabayCandidate(h: PixabayHit): ClipCandidate {
   }
 }
 
+// --- Wikimedia Commons ---------------------------------------------------------
+
+interface WikiMeta {
+  value?: string
+}
+
+export interface WikiPage {
+  pageid: number
+  title: string
+  index?: number
+  imageinfo?: {
+    url: string
+    descriptionurl: string
+    thumburl?: string
+    width: number
+    height: number
+    duration?: number
+    mime?: string
+    extmetadata?: Partial<Record<'ObjectName' | 'ImageDescription' | 'Artist' | 'LicenseShortName' | 'LicenseUrl' | 'AttributionRequired' | 'Categories', WikiMeta>>
+  }[]
+  videoinfo?: { derivatives?: { src: string; type: string; width: number; height: number }[] }[]
+}
+
+/** Text pla d'un camp HTML de Commons («<a …>Nom</a>» → «Nom»). */
+export function plainText(html = ''): string {
+  return html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+const short = (d: { width: number; height: number }) => Math.min(d.width, d.height)
+
+/** Versions WebM que fa Commons (240p…1080p). Les .mpd i .mov no serveixen. */
+function webmVersions(p: WikiPage) {
+  return (p.videoinfo?.[0]?.derivatives ?? []).filter((d) => d.type.startsWith('video/webm') && d.width && d.height)
+}
+
+/** Per a descarregar: la versió més gran fins a 1080p; si no n'hi ha, l'original. */
+export function pickWikimediaFile(p: WikiPage): { url: string; width: number; height: number } | undefined {
+  const fit = webmVersions(p)
+    .filter((d) => short(d) <= 1080)
+    .sort((a, b) => short(b) - short(a))[0]
+  if (fit) return { url: fit.src, width: fit.width, height: fit.height }
+  const info = p.imageinfo?.[0]
+  return info ? { url: info.url, width: info.width, height: info.height } : undefined
+}
+
+/** Per a la vista prèvia: la més menuda que tinga almenys 240 línies; si no, la més menuda que hi haja. */
+function pickWikimediaPreview(p: WikiPage): string | undefined {
+  const all = webmVersions(p).sort((a, b) => short(a) - short(b))
+  return (all.find((d) => short(d) >= 240) ?? all[0])?.src
+}
+
+export function wikimediaCandidate(p: WikiPage): ClipCandidate | null {
+  const info = p.imageinfo?.[0]
+  if (!info) return null
+  const m = info.extmetadata ?? {}
+  const title = plainText(m.ObjectName?.value) || p.title.replace(/^File:/, '').replace(/\.[a-z0-9]+$/i, '')
+  const license: ClipLicense = {
+    name: plainText(m.LicenseShortName?.value) || 'Llicència de Wikimedia Commons',
+    url: m.LicenseUrl?.value || info.descriptionurl,
+    attributionRequired: m.AttributionRequired?.value !== 'false',
+  }
+  const tags = (m.Categories?.value ?? '')
+    .split('|')
+    .map((t) => t.trim().toLowerCase())
+    .filter((t) => t && !/self-published|uploaded|license|cc-|pd-|files |videos |wiki/i.test(t))
+    .slice(0, 8)
+  return {
+    source: 'wikimedia',
+    sourceId: String(p.pageid),
+    title,
+    tags,
+    thumb: info.thumburl ?? '',
+    preview: pickWikimediaPreview(p),
+    duration: info.duration ?? 0,
+    width: info.width,
+    height: info.height,
+    author: plainText(m.Artist?.value),
+    pageUrl: info.descriptionurl,
+    license,
+  }
+}
+
+const WIKI_API = 'https://commons.wikimedia.org/w/api.php'
+const WIKI_PROPS =
+  'prop=imageinfo|videoinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=480&viprop=derivatives' +
+  '&iiextmetadatafilter=ObjectName|ImageDescription|Artist|LicenseShortName|LicenseUrl|AttributionRequired|Categories'
+/** Els clips llargs (documentals sencers) no són pràctics per a la biblioteca. */
+export const WIKI_MAX_SECONDS = 15 * 60
+
+async function wikiPages(params: string): Promise<WikiPage[]> {
+  const data = await getJson<{ query?: { pages?: WikiPage[] } }>(`${WIKI_API}?action=query&format=json&formatversion=2&${params}&${WIKI_PROPS}`, {
+    headers: { 'User-Agent': USER_AGENT },
+  })
+  return (data.query?.pages ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
+}
+
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) })
   if (res.status === 401 || res.status === 403) throw new Error('La clau no és vàlida.')
@@ -126,6 +244,13 @@ function requireKey(source: StockSource): string {
 }
 
 export async function searchSource(source: StockSource, query: string, page: number): Promise<ClipCandidate[]> {
+  if (source === 'wikimedia') {
+    const q = encodeURIComponent(`${query.slice(0, 200)} filetype:video`)
+    const pages = await wikiPages(`generator=search&gsrsearch=${q}&gsrnamespace=6&gsrlimit=20&gsroffset=${(page - 1) * 20}`)
+    return pages
+      .map(wikimediaCandidate)
+      .filter((c): c is ClipCandidate => !!c && c.duration <= WIKI_MAX_SECONDS)
+  }
   const key = requireKey(source)
   if (source === 'pexels') {
     const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=20&page=${page}`
@@ -143,6 +268,14 @@ export async function searchSource(source: StockSource, query: string, page: num
  */
 export async function fetchForImport(source: StockSource, sourceId: string): Promise<{ candidate: ClipCandidate; downloadUrl: string }> {
   if (!/^\d{1,15}$/.test(sourceId)) throw new Error('Identificador de vídeo no vàlid.')
+  if (source === 'wikimedia') {
+    const page = (await wikiPages(`pageids=${sourceId}`))[0]
+    const candidate = page && wikimediaCandidate(page)
+    const file = page && pickWikimediaFile(page)
+    if (!candidate || !file) throw new Error('Wikimedia Commons no ha trobat aquest vídeo.')
+    if (candidate.duration > WIKI_MAX_SECONDS) throw new Error('Aquest vídeo és massa llarg per a la biblioteca (més de 15 minuts).')
+    return { candidate, downloadUrl: file.url }
+  }
   const key = requireKey(source)
   if (source === 'pexels') {
     const v = await getJson<PexelsVideo>(`https://api.pexels.com/videos/videos/${sourceId}`, { headers: { Authorization: key } })
