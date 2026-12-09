@@ -6,7 +6,7 @@ import {
   TriangleAlert, Trophy, User, Users, Video, Wallet, Wrench, Zap, type LucideIcon,
 } from 'lucide-react'
 import type { CSSProperties, ReactNode } from 'react'
-import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion'
+import { AbsoluteFill, Easing, Loop, OffthreadVideo, interpolate, spring, useCurrentFrame, useVideoConfig } from 'remotion'
 import type { ExplainerScene, SceneContent } from '../../src/utilities/explainers/types.ts'
 import type { StyleTemplate } from '../../src/utilities/tutorials/types.ts'
 import { fontFamily } from '../fonts.ts'
@@ -31,6 +31,8 @@ interface Ctx {
   vertical: boolean
   /** Segons que dura l'escena. */
   duration: number
+  /** Adreça dels fitxers de la biblioteca de clips. */
+  clipBase: string
 }
 
 /** Entrada amb molla, amb retard en segons. */
@@ -454,6 +456,46 @@ function TimelineLayout({ c, k }: { c: Ctx; k: SceneContent }) {
   )
 }
 
+/** Un clip real a pantalla completa, amb un zoom lent i el títol a baix. */
+function ClipLayout({ c, k }: { c: Ctx; k: SceneContent }) {
+  const clip = k.clip
+  const span = clip ? Math.max(0.5, clip.end - clip.start) : 0
+  const spanFrames = Math.max(1, Math.round(span * c.fps))
+  const zoom = interpolate(c.frame, [0, c.duration * c.fps], [1, 1.07], { extrapolateRight: 'clamp' })
+  const p = enter(c, 0.25)
+  const video = clip && (
+    <OffthreadVideo
+      src={`${c.clipBase}/${encodeURIComponent(clip.file)}`}
+      muted
+      trimBefore={Math.round(clip.start * c.fps)}
+      trimAfter={Math.round(clip.end * c.fps)}
+      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+    />
+  )
+  return (
+    <AbsoluteFill style={{ background: '#000' }}>
+      <AbsoluteFill style={{ transform: `scale(${zoom})` }}>
+        {/* Si l'escena dura més que el clip, el clip torna a començar. */}
+        {video && (c.duration * c.fps > spanFrames ? <Loop durationInFrames={spanFrames}>{video}</Loop> : video)}
+      </AbsoluteFill>
+      {(k.heading || k.kicker) && (
+        <AbsoluteFill
+          style={{
+            justifyContent: 'flex-end',
+            padding: c.vertical ? '0 70px 420px' : '0 120px 150px',
+            background: 'linear-gradient(to top, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.35) 38%, rgba(0,0,0,0) 62%)',
+          }}
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18, maxWidth: c.vertical ? 940 : 1400, opacity: p }}>
+            <Kicker c={c} text={k.kicker} delay={0.2} />
+            <Heading c={{ ...c, t: { ...c.t, colors: { ...c.t.colors, text: '#ffffff' } } }} text={k.heading} size={c.vertical ? 76 : 72} delay={0.3} />
+          </div>
+        </AbsoluteFill>
+      )}
+    </AbsoluteFill>
+  )
+}
+
 const RENDERERS: Record<NonNullable<ExplainerScene['layout']>, (p: { c: Ctx; k: SceneContent }) => ReactNode> = {
   title: TitleLayout,
   statement: StatementLayout,
@@ -465,18 +507,19 @@ const RENDERERS: Record<NonNullable<ExplainerScene['layout']>, (p: { c: Ctx; k: 
   icons: IconsLayout,
   bars: BarsLayout,
   timeline: TimelineLayout,
+  clip: ClipLayout,
 }
 
 /** Pinta una escena amb el seu disseny. Sense disseny encara, ensenya la idea visual com a esborrany. */
-export function SceneLayout({ scene, t, duration }: { scene: ExplainerScene; t: StyleTemplate; duration: number }) {
+export function SceneLayout({ scene, t, duration, clipBase = '' }: { scene: ExplainerScene; t: StyleTemplate; duration: number; clipBase?: string }) {
   const frame = useCurrentFrame()
   const { fps, width, height } = useVideoConfig()
-  const c: Ctx = { t, frame, fps, vertical: height > width, duration }
+  const c: Ctx = { t, frame, fps, vertical: height > width, duration, clipBase }
   const exit = useExit(c)
   const R = scene.layout ? RENDERERS[scene.layout] : null
   return (
     <AbsoluteFill style={{ opacity: exit }}>
-      {R && scene.content ? (
+      {R && scene.content && (scene.layout !== 'clip' || scene.content.clip) ? (
         <R c={c} k={scene.content} />
       ) : (
         <StatementLayout c={c} k={{ kicker: 'Esborrany', heading: scene.visual || scene.narration }} />

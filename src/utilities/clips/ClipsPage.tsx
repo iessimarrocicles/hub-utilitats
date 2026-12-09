@@ -1,4 +1,4 @@
-import { Check, ExternalLink, Film, HardDrive, KeyRound, Library, Loader2, Plus, Search, Star, Trash2, Upload, X } from 'lucide-react'
+import { Check, ExternalLink, Film, HardDrive, KeyRound, Library, Loader2, Plus, Scissors, Search, Sparkles, Star, Trash2, Upload, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Button, Field, Notice, Section } from '../../components/ui'
 import { useServer } from '../reels/auto/api'
@@ -9,7 +9,7 @@ import { OWN_LICENSES, type Clip, type ClipCandidate, type ClipsMeta, type Stock
 
 const input = 'w-full rounded-md border border-line bg-sunken px-3 py-2'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const SOURCE_LABEL: Record<Clip['source'], string> = { pexels: 'Pexels', pixabay: 'Pixabay', wikimedia: 'Wikimedia', propi: 'Propi' }
+const SOURCE_LABEL: Record<Clip['source'], string> = { pexels: 'Pexels', pixabay: 'Pixabay', wikimedia: 'Wikimedia', youtube: 'YouTube', propi: 'Propi' }
 
 export function ClipsPage() {
   const server = useServer()
@@ -18,8 +18,9 @@ export function ClipsPage() {
       <header className="mb-8">
         <h1 className="display text-5xl md:text-7xl">Biblioteca de clips</h1>
         <p className="mt-2 max-w-[64ch] text-muted">
-          Busca vídeos curts amb llicència lliure a Pexels, Pixabay i Wikimedia Commons, o puja els teus, i guarda’ls per a usar-los en els vídeos fets des d’un prompt. Cada
-          clip recorda d’on ve i a qui s’ha de citar.
+          Busca vídeos amb llicència lliure a Pexels, Pixabay, Wikimedia Commons i YouTube (només Creative Commons), o puja els teus, i guarda’ls per a usar-los en els
+          vídeos fets des d’un prompt. Els vídeos llargs es poden dividir en escenes, i Claude els pot mirar i posar-los títol i etiquetes. Cada clip recorda d’on ve i a
+          qui s’ha de citar.
         </p>
       </header>
       <ServerStatus state={server.state} health={server.health} permission={server.permission} onRetry={() => void server.check()} />
@@ -107,7 +108,7 @@ function Content() {
           </button>
         ))}
       </nav>
-      {tab === 'biblioteca' && <LibraryTab clips={clips} onChange={load} onSearch={() => setTab('buscar')} />}
+      {tab === 'biblioteca' && <LibraryTab clips={clips} onChange={load} onSearch={() => setTab('buscar')} jobs={jobs} track={track} />}
       {tab === 'buscar' &&
         (anyKey ? <SearchTab meta={meta} jobs={jobs} track={track} /> : <Notice>No hi ha cap font disponible.</Notice>)}
       {tab === 'pujar' && <UploadTab jobs={jobs} track={track} />}
@@ -121,7 +122,7 @@ function KeysPanel({ meta, onSaved }: { meta: ClipsMeta; onSaved: () => void }) 
   return (
     <Section
       title="Claus de les fonts"
-      intro="Wikimedia Commons ja funciona sense clau. Pexels i Pixabay donen una clau gratuïta: crea un compte, demana la clau d’API i enganxa-la ací. Es guarda només al teu ordinador (.env)."
+      intro="Wikimedia Commons ja funciona sense clau. Pexels, Pixabay i YouTube donen una clau gratuïta: crea un compte, demana la clau d’API i enganxa-la ací. Es guarda només al teu ordinador (.env)."
     >
       <div className="grid gap-4 md:grid-cols-2">
         {missing.map((s) => (
@@ -153,6 +154,14 @@ function KeyForm({ source, info, onSaved }: { source: StockSource; info: ClipsMe
     <form onSubmit={save} className="space-y-2 rounded-lg border border-line bg-sunken p-4">
       <p className="font-semibold">{info.name}</p>
       {source === 'pexels' && <p className="text-sm text-muted">Ara mateix Pexels no dona claus noves. Quan les tornen a obrir, només caldrà enganxar-la ací.</p>}
+      {source === 'youtube' && (
+        <ol className="list-decimal space-y-0.5 pl-5 text-sm text-muted">
+          <li>A Google Cloud Console, crea un projecte (o tria’n un).</li>
+          <li>Activa la «YouTube Data API v3».</li>
+          <li>A «Credencials», crea una «Clau d’API» i copia-la.</li>
+          <li>Dona per a unes 100 cerques al dia. Només es busquen vídeos Creative Commons.</li>
+        </ol>
+      )}
       <a href={info.keyUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-accent">
         Aconseguir la clau <ExternalLink size={14} />
       </a>
@@ -196,7 +205,7 @@ function SearchTab({ meta, jobs, track }: { meta: ClipsMeta; jobs: Record<string
   }
 
   return (
-    <Section title="Buscar clips" intro="Totes les fonts tenen llicència per a reutilitzar els vídeos; els de Wikimedia sovint obliguen a citar l’autor, i els crèdits es posaran sols. En anglés trobaràs molts més resultats (classroom, teacher, laptop…).">
+    <Section title="Buscar clips" intro="Totes les fonts tenen llicència per a reutilitzar els vídeos; els de Wikimedia i YouTube obliguen a citar l’autor, i els crèdits es posaran sols. Els de YouTube solen ser llargs: després els pots dividir en escenes. En anglés trobaràs molts més resultats (classroom, teacher, laptop…).">
       <form
         className="flex flex-wrap gap-2"
         onSubmit={(e) => {
@@ -265,7 +274,7 @@ function CandidateCard({ c, job, onImport }: { c: ClipCandidate; job?: Job; onIm
           {c.title}
         </p>
         <p className="truncate text-xs text-muted">
-          {c.width}×{c.height} · de{' '}
+          {c.width > 0 && `${c.width}×${c.height} · `}de{' '}
           {c.authorUrl ? (
             <a href={c.authorUrl} target="_blank" rel="noreferrer" className="underline">
               {c.author}
@@ -313,18 +322,44 @@ function CandidateCard({ c, job, onImport }: { c: ClipCandidate; job?: Job; onIm
 
 // --- Biblioteca -----------------------------------------------------------------
 
-function LibraryTab({ clips, onChange, onSearch }: { clips: Clip[]; onChange: () => void; onSearch: () => void }) {
+type Track = (k: string, j: Job) => void
+
+function LibraryTab({ clips, onChange, onSearch, jobs, track }: { clips: Clip[]; onChange: () => void; onSearch: () => void; jobs: Record<string, Job>; track: Track }) {
   const [filter, setFilter] = useState('')
+  const [tagError, setTagError] = useState('')
+  const [semantic, setSemantic] = useState(false)
+  const [ranked, setRanked] = useState<Map<string, number> | null>(null)
+  const [searching, setSearching] = useState(false)
+  const pending = clips.filter((c) => !c.autoTagged).length
+
+  async function searchMeaning() {
+    if (filter.trim().length < 2) return setRanked(null)
+    setSearching(true)
+    setTagError('')
+    try {
+      const r = await clipsApi.semantic(filter.trim())
+      setRanked(new Map(r.map((x) => [x.id, x.score])))
+    } catch (e) {
+      setTagError(errText(e))
+    } finally {
+      setSearching(false)
+    }
+  }
+  const tagAll = jobs['tag-all']
   const [onlyFav, setOnlyFav] = useState(false)
   const [open, setOpen] = useState<string | null>(null)
   const shown = useMemo(() => {
-    const words = filter.toLowerCase().split(/\s+/).filter(Boolean)
+    if (semantic && ranked) {
+      // Per significat: els que s'assemblen, del més semblant al menys.
+      return clips.filter((c) => ranked.has(c.id) && (!onlyFav || c.favorite)).sort((a, b) => ranked.get(b.id)! - ranked.get(a.id)!)
+    }
+    const words = semantic ? [] : filter.toLowerCase().split(/\s+/).filter(Boolean)
     return clips.filter((c) => {
       if (onlyFav && !c.favorite) return false
       const hay = `${c.title} ${c.description} ${c.tags.join(' ')} ${c.author ?? ''}`.toLowerCase()
       return words.every((w) => hay.includes(w))
     })
-  }, [clips, filter, onlyFav])
+  }, [clips, filter, onlyFav, semantic, ranked])
   const current = clips.find((c) => c.id === open)
 
   if (clips.length === 0) {
@@ -342,15 +377,72 @@ function LibraryTab({ clips, onChange, onSearch }: { clips: Clip[]; onChange: ()
 
   return (
     <Section title="La teua biblioteca">
-      <div className="flex flex-wrap items-center gap-3">
-        <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Filtra per títol, etiqueta o autor" className="min-w-0 flex-1 basis-64 rounded-md border border-line bg-sunken px-3 py-2" aria-label="Filtrar clips" />
+      <form
+        className="flex flex-wrap items-center gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (semantic) void searchMeaning()
+        }}
+      >
+        <input
+          value={filter}
+          onChange={(e) => {
+            setFilter(e.target.value)
+            if (semantic) setRanked(null)
+          }}
+          placeholder={semantic ? 'Descriu què busques i prem Intro: «alumnes treballant en grup»' : 'Filtra per títol, etiqueta o autor'}
+          className="min-w-0 flex-1 basis-64 rounded-md border border-line bg-sunken px-3 py-2"
+          aria-label="Filtrar clips"
+        />
+        <label className="inline-flex items-center gap-2 text-sm" title="Troba clips pel que volen dir, encara que no tinguen les mateixes paraules, i en qualsevol idioma">
+          <input
+            type="checkbox"
+            checked={semantic}
+            onChange={(e) => {
+              setSemantic(e.target.checked)
+              setRanked(null)
+            }}
+          />{' '}
+          Per significat
+        </label>
+        {semantic && (
+          <Button type="submit" disabled={searching || filter.trim().length < 2}>
+            {searching ? <Loader2 size={16} className="animate-spin" /> : <Search size={16} />} Buscar
+          </Button>
+        )}
         <label className="inline-flex items-center gap-2 text-sm">
           <input type="checkbox" checked={onlyFav} onChange={(e) => setOnlyFav(e.target.checked)} /> Només preferits
         </label>
-      </div>
+        {pending > 0 && tagAll?.status !== 'running' && (
+          <Button
+            onClick={async () => {
+              setTagError('')
+              try {
+                track('tag-all', await clipsApi.tagPending())
+              } catch (e) {
+                setTagError(errText(e))
+              }
+            }}
+            title="Claude mira cada clip i n’escriu el títol, la descripció i les etiquetes"
+          >
+            <Sparkles size={16} /> Etiquetar amb Claude ({pending} {pending === 1 ? 'pendent' : 'pendents'})
+          </Button>
+        )}
+      </form>
+      {semantic && searching && ranked == null && <p className="mt-2 text-sm text-muted">La primera cerca tarda uns segons: s’està preparant el model.</p>}
+      {tagAll && tagAll.status !== 'done' && (
+        <div className="mt-3">
+          <JobProgress job={tagAll} />
+        </div>
+      )}
+      {tagError && (
+        <div className="mt-3">
+          <Notice>{tagError}</Notice>
+        </div>
+      )}
       {current && (
         <div className="mt-4">
-          <ClipDetail key={current.id} clip={current} onClose={() => setOpen(null)} onChange={onChange} />
+          <ClipDetail key={current.id} clip={current} clips={clips} onClose={() => setOpen(null)} onChange={onChange} onOpen={setOpen} jobs={jobs} track={track} />
         </div>
       )}
       <ul className="mt-4 grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
@@ -367,6 +459,7 @@ function LibraryTab({ clips, onChange, onSearch }: { clips: Clip[]; onChange: ()
                   {formatSeconds(c.outPoint != null || c.inPoint != null ? (c.outPoint ?? c.duration) - (c.inPoint ?? 0) : c.duration)}
                 </span>
                 {c.favorite && <Star size={16} className="absolute left-1 top-1 fill-take-amber text-take-amber" />}
+                {c.autoTagged && <Sparkles size={14} className="absolute right-1 top-1 text-white drop-shadow" aria-label="Etiquetat per Claude" />}
               </div>
               <div className="p-2">
                 <p className="truncate text-sm font-semibold">{c.title}</p>
@@ -380,17 +473,54 @@ function LibraryTab({ clips, onChange, onSearch }: { clips: Clip[]; onChange: ()
         ))}
       </ul>
       {shown.length === 0 && <p className="mt-4 text-muted">Cap clip coincideix amb el filtre.</p>}
+      {semantic && !ranked && filter.trim().length >= 2 && !searching && <p className="mt-2 text-sm text-muted">Prem Intro o «Buscar» per a buscar per significat.</p>}
     </Section>
   )
 }
 
-function ClipDetail({ clip, onClose, onChange }: { clip: Clip; onClose: () => void; onChange: () => void }) {
+function ClipDetail({
+  clip,
+  clips,
+  onClose,
+  onChange,
+  onOpen,
+  jobs,
+  track,
+}: {
+  clip: Clip
+  clips: Clip[]
+  onClose: () => void
+  onChange: () => void
+  onOpen: (id: string) => void
+  jobs: Record<string, Job>
+  track: Track
+}) {
   const video = useRef<HTMLVideoElement>(null)
+  const parent = clip.parentId ? clips.find((c) => c.id === clip.parentId) : undefined
+  const tagJob = jobs[`tag:${clip.id}`]
+  const scenesJob = jobs[`scenes:${clip.id}`]
+  const splitJob = jobs[`split:${clip.id}`]
+  const working = [tagJob, scenesJob, splitJob, jobs['tag-all']].some((j) => j?.status === 'running')
+  async function start(key: string, call: () => Promise<Job>) {
+    setError('')
+    try {
+      track(key, await call())
+    } catch (e) {
+      setError(errText(e))
+    }
+  }
   const [title, setTitle] = useState(clip.title)
   const [tags, setTags] = useState(clip.tags.join(', '))
   const [description, setDescription] = useState(clip.description)
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
+  // Quan Claude canvia el clip, els camps es posen al dia.
+  useEffect(() => {
+    setTitle(clip.title)
+    setTags(clip.tags.join(', '))
+    setDescription(clip.description)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clip.title, clip.tags.join(','), clip.description])
 
   async function patch(change: Parameters<typeof clipsApi.patch>[1]) {
     setError('')
@@ -430,6 +560,32 @@ function ClipDetail({ clip, onClose, onChange }: { clip: Clip; onClose: () => vo
           <Button onClick={playRange}>Reproduir el tros</Button>
           {(clip.inPoint != null || clip.outPoint != null) && <Button onClick={() => void patch({ inPoint: null, outPoint: null })}>Tot el clip</Button>}
         </div>
+        <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+          <Button onClick={() => void start(`tag:${clip.id}`, () => clipsApi.tag(clip.id))} disabled={working}>
+            <Sparkles size={16} /> {clip.autoTagged ? 'Tornar a etiquetar amb Claude' : 'Etiquetar amb Claude'}
+          </Button>
+          <Button onClick={() => void start(`scenes:${clip.id}`, () => clipsApi.scenes(clip.id))} disabled={working}>
+            <Scissors size={16} /> {clip.scenes ? 'Tornar a buscar escenes' : 'Dividir en escenes'}
+          </Button>
+        </div>
+        {[tagJob, scenesJob, splitJob].map((j) => j && j.status !== 'done' && <JobProgress key={j.id} job={j} />)}
+        {clip.scenes && clip.scenes.length > 0 && (
+          <ScenesPanel
+            key={clip.scenes.map((s) => s.start).join(',')}
+            clip={clip}
+            clips={clips}
+            busy={working}
+            onOpen={onOpen}
+            onSeek={(t) => {
+              const v = video.current
+              if (v) {
+                v.currentTime = t
+                void v.play()
+              }
+            }}
+            onSplit={(idx) => void start(`split:${clip.id}`, () => clipsApi.split(clip.id, idx))}
+          />
+        )}
       </div>
       <div className="space-y-3">
         <div className="flex items-start justify-between gap-2">
@@ -497,6 +653,16 @@ function ClipDetail({ clip, onClose, onChange }: { clip: Clip; onClose: () => vo
               <dd className="inline">{clip.attribution}</dd>
             </div>
           )}
+          {parent && (
+            <div>
+              <dt className="inline font-semibold">Escena de: </dt>
+              <dd className="inline">
+                <button type="button" className="underline" onClick={() => onOpen(parent.id)}>
+                  {parent.title}
+                </button>
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="inline font-semibold">Vídeo: </dt>
             <dd className="inline">
@@ -513,6 +679,77 @@ function ClipDetail({ clip, onClose, onChange }: { clip: Clip; onClose: () => vo
           </div>
         </dl>
       </div>
+    </div>
+  )
+}
+
+function ScenesPanel({
+  clip,
+  clips,
+  busy,
+  onSeek,
+  onSplit,
+  onOpen,
+}: {
+  clip: Clip
+  clips: Clip[]
+  busy: boolean
+  onSeek: (t: number) => void
+  onSplit: (indices: number[]) => void
+  onOpen: (id: string) => void
+}) {
+  const scenes = clip.scenes ?? []
+  const exists = new Set(clips.map((c) => c.id))
+  const made = (i: number) => !!scenes[i].clipId && exists.has(scenes[i].clipId!)
+  const free = scenes.map((_, i) => i).filter((i) => !made(i))
+  const [picked, setPicked] = useState<Set<number>>(() => new Set(free))
+  const toggle = (i: number) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(i)) next.delete(i)
+      else next.add(i)
+      return next
+    })
+  const chosen = free.filter((i) => picked.has(i))
+  return (
+    <div className="space-y-2 rounded-md border border-line p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-semibold">
+          {scenes.length} {scenes.length === 1 ? 'escena' : 'escenes'}
+        </p>
+        <span className="text-sm text-muted">Tria les que vols com a clips separats. Fes clic a la imatge per a veure-la.</span>
+        {free.length > 0 && (
+          <button type="button" className="text-sm underline" onClick={() => setPicked(new Set(chosen.length === free.length ? [] : free))}>
+            {chosen.length === free.length ? 'Cap' : 'Totes'}
+          </button>
+        )}
+      </div>
+      <ul className="grid max-h-80 grid-cols-3 gap-2 overflow-y-auto sm:grid-cols-4">
+        {scenes.map((s, i) => (
+          <li key={s.thumb} className={`overflow-hidden rounded border ${picked.has(i) && !made(i) ? 'border-accent' : 'border-line'}`}>
+            <button type="button" onClick={() => onSeek(s.start)} className="block w-full" aria-label={`Veure l’escena ${i + 1}`}>
+              <img src={clipFileUrl(s.thumb)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+            </button>
+            <div className="flex items-center gap-1 px-1.5 py-1 text-xs">
+              {made(i) ? (
+                <button type="button" className="inline-flex items-center gap-1 font-semibold text-ok" onClick={() => onOpen(s.clipId!)}>
+                  <Check size={12} /> Clip fet
+                </button>
+              ) : (
+                <label className="inline-flex items-center gap-1">
+                  <input type="checkbox" checked={picked.has(i)} onChange={() => toggle(i)} /> {i + 1}
+                </label>
+              )}
+              <span className="ml-auto font-mono text-muted">{formatSeconds(s.end - s.start)}</span>
+            </div>
+          </li>
+        ))}
+      </ul>
+      {free.length > 0 && (
+        <Button variant="primary" disabled={busy || chosen.length === 0} onClick={() => onSplit(chosen)}>
+          <Scissors size={16} /> Crear {chosen.length} {chosen.length === 1 ? 'clip' : 'clips'}
+        </Button>
+      )}
     </div>
   )
 }

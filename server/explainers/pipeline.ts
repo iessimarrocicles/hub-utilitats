@@ -3,6 +3,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { ExplainerInput, ExplainerProject, ExplainerScene } from '../../src/utilities/explainers/types.ts'
 import type { SceneAudio } from '../../src/utilities/tutorials/types.ts'
+import { videoCredits } from '../../src/utilities/explainers/clips.ts'
 import { buildExplainerTimeline, type ExplainerTimeline } from '../../video/explainer/timeline.ts'
 import { SIZES } from '../../video/lib/timeline.ts'
 import { askClaude } from '../claude.ts'
@@ -13,10 +14,13 @@ import { normalizeLoudness } from '../media.ts'
 import { ensureBundle, renderBrowser } from '../tutorials/compose.ts'
 import { findTemplate, slug } from '../tutorials/pipeline.ts'
 import { synthesize } from '../tutorials/tts.ts'
-import { DESIGN_SCHEMA, designPrompt, REDO_SCHEMA, redoPrompt, SCRIPT_SCHEMA, scriptPrompt, type DesignResult, type RedoResult, type ScriptResult } from './prompts.ts'
+import { clipContext, clipsForTopic, hintsFor, resolveClip, type ClipContext } from './clips.ts'
+import { designPrompt, designSchema, redoPrompt, redoSchema, SCRIPT_SCHEMA, scriptPrompt, type DesignResult, type RedoResult, type ScriptResult } from './prompts.ts'
 import { explainerDir, getExplainer, updateExplainer } from './store.ts'
 
 export const explainerFileUrl = (id: string, file: string) => `http://127.0.0.1:${PORT}/files/explainers/${id}/${file.split(path.sep).join('/')}`
+/** Els clips es serveixen des de la biblioteca (pot ser en un altre disc). */
+export const CLIP_BASE = `http://127.0.0.1:${PORT}/files/clips`
 
 /** Rang de progrés: cada fase ocupa un tros de la barra. */
 const sub = (ctx: JobContext, from: number, to: number) => (s: string, p?: number | null) => ctx.stage(s, p == null ? null : from + (to - from) * p)
@@ -27,9 +31,14 @@ export async function writeScript(id: string, ctx: JobContext): Promise<void> {
     x.status = 'nou'
     x.lastError = undefined
   })
-  ctx.stage('Claude Code està escrivint el guió')
   await mkdir(explainerDir(id), { recursive: true })
-  const { output } = await askClaude<ScriptResult>({ prompt: scriptPrompt(p), schema: SCRIPT_SCHEMA, cwd: explainerDir(id), tools: [] })
+  let clips: Awaited<ReturnType<typeof clipsForTopic>> = []
+  if (p.settings.useClips) {
+    ctx.stage('Buscant clips de la biblioteca relacionats amb el tema')
+    clips = await clipsForTopic(p).catch(() => [])
+  }
+  ctx.stage('Claude Code està escrivint el guió')
+  const { output } = await askClaude<ScriptResult>({ prompt: scriptPrompt(p, clips), schema: SCRIPT_SCHEMA, cwd: explainerDir(id), tools: [] })
   await updateExplainer(id, (x) => {
     x.title = output.title.trim()
     x.summary = output.summary.trim()
@@ -57,12 +66,29 @@ export async function makeVoice(id: string, ctx: JobContext, range: [number, num
   return audio
 }
 
-/** Que cada escena tinga un disseny vàlid encara que Claude torne menys escenes de les esperades. */
-function applyDesign(scenes: ExplainerScene[], design: DesignResult['scenes']): ExplainerScene[] {
+/**
+ * Que cada escena tinga un disseny vàlid encara que Claude torne menys escenes de les
+ * esperades, i que els clips triats existisquen i no es repetisquen.
+ */
+function applyDesign(scenes: ExplainerScene[], design: DesignResult['scenes'], clips: ClipContext | null): ExplainerScene[] {
+  const used = new Set<string>()
   return scenes.map((s, i) => {
     const d = design[i]
-    return d ? { ...s, layout: d.layout, content: d.content, status: 'pendent' } : s
+    if (!d) return s
+    const r = resolveClip(d.layout, d.content, clips?.candidates[i] ?? [], clips?.library ?? new Map(), used)
+    return { ...s, layout: r.layout, content: r.content, status: 'pendent' }
   })
+}
+
+/** Busca clips per a les escenes; si la cerca falla, el vídeo es fa igualment sense clips. */
+async function clipsFor(p: ExplainerProject, ctx: JobContext): Promise<{ clips: ClipContext | null; notice?: string }> {
+  if (!p.settings.useClips) return { clips: null }
+  ctx.stage('Buscant el clip més adequat per a cada escena', 0.03)
+  try {
+    return { clips: await clipContext(p, p.scenes) }
+  } catch (err) {
+    return { clips: null, notice: `No s’han pogut buscar clips: ${(err as Error).message}` }
+  }
 }
 
 /** 2. Del guió aprovat a les escenes: disseny de cada una i veu, per a validar-les. */
@@ -71,16 +97,20 @@ export async function designScenes(id: string, ctx: JobContext): Promise<void> {
     x.lastError = undefined
   })
   if (p.scenes.length === 0) throw new Error('Encara no hi ha guió.')
+  const { clips, notice } = await clipsFor(p, ctx)
+  const candidates = p.scenes.map((_, i) => hintsFor(clips, i))
+  const withClips = candidates.some((c) => c.length > 0)
   ctx.stage('Claude Code està dissenyant les escenes', 0.05)
-  const { output } = await askClaude<DesignResult>({ prompt: designPrompt(p), schema: DESIGN_SCHEMA, cwd: explainerDir(id), tools: [] })
+  const { output } = await askClaude<DesignResult>({ prompt: designPrompt(p, candidates), schema: designSchema(withClips), cwd: explainerDir(id), tools: [] })
   const missing = p.scenes.length - output.scenes.length
   await updateExplainer(id, (x) => {
-    x.scenes = applyDesign(x.scenes, output.scenes)
+    x.scenes = applyDesign(x.scenes, output.scenes, clips)
     x.final = undefined
   })
   await makeVoice(id, ctx, [0.4, 1])
   await updateExplainer(id, (x) => {
     x.status = 'escenes'
+    if (notice) x.notices = [...(x.notices ?? []), notice]
     if (missing > 0) x.notices = [...(x.notices ?? []), `Claude ha dissenyat ${output.scenes.length} de ${p.scenes.length} escenes. Refés les que falten amb «Demanar canvis».`]
   })
 }
@@ -90,11 +120,18 @@ export async function redoScene(id: string, sceneId: string, instruction: string
   const p = (await getExplainer(id))!
   const index = p.scenes.findIndex((s) => s.id === sceneId)
   if (index < 0) throw new Error('No existeix aquesta escena.')
+  const current = p.scenes[index]
+  const { clips } = await clipsFor({ ...p, scenes: [{ ...current, visual: `${instruction} ${current.visual}`.trim() }] }, ctx)
+  const hints = hintsFor(clips, 0)
   ctx.stage('Claude Code està refent l’escena', 0.1)
-  const { output } = await askClaude<RedoResult>({ prompt: redoPrompt(p, index, instruction), schema: REDO_SCHEMA, cwd: explainerDir(id), tools: [] })
+  const { output } = await askClaude<RedoResult>({ prompt: redoPrompt(p, index, instruction, hints), schema: redoSchema(hints.length > 0), cwd: explainerDir(id), tools: [] })
+  // Els clips de la resta d'escenes no es poden repetir; el de l'escena actual sí que es pot mantindre.
+  const used = new Set(p.scenes.filter((_, i) => i !== index).map((s) => s.content?.clip?.id).filter((x): x is string => !!x))
+  const keep = p.scenes[index].content?.clip?.id
+  const r = resolveClip(output.layout, output.content, [...(clips?.candidates[0] ?? []), ...(keep ? [keep] : [])], clips?.library ?? new Map(), used)
   await updateExplainer(id, (x) => {
     const s = x.scenes[index]
-    x.scenes[index] = { ...s, narration: output.narration.trim() || s.narration, visual: output.visual.trim() || s.visual, layout: output.layout, content: output.content, status: 'pendent' }
+    x.scenes[index] = { ...s, narration: output.narration.trim() || s.narration, visual: output.visual.trim() || s.visual, layout: r.layout, content: r.content, status: 'pendent' }
     x.final = undefined
   })
   await makeVoice(id, ctx, [0.5, 1])
@@ -111,6 +148,7 @@ export async function explainerInput(p: ExplainerProject): Promise<ExplainerInpu
     intro: p.settings.intro,
     outro: p.settings.outro,
     captions: p.settings.captions,
+    clipBase: CLIP_BASE,
   }
 }
 
@@ -157,6 +195,8 @@ export async function renderExplainer(id: string, ctx: JobContext): Promise<void
 
   ctx.stage('Afegint subtítols i miniatura', 0.98)
   const timeline = buildExplainerTimeline(input)
+  const credits = videoCredits(input.scenes)
+  if (credits.length) await writeFile(path.join(dir, `${name}.credits.txt`), `Vídeos:\n${credits.join('\n')}\n`, 'utf8')
   await writeFile(path.join(dir, `${name}.srt`), subtitles(timeline, input, 'srt'), 'utf8')
   await writeFile(path.join(dir, `${name}.vtt`), subtitles(timeline, input, 'vtt'), 'utf8')
   const intro = timeline.segments.find((s) => s.kind === 'intro')
@@ -165,7 +205,16 @@ export async function renderExplainer(id: string, ctx: JobContext): Promise<void
 
   await updateExplainer(id, (x) => {
     x.status = 'final'
-    x.final = { file: final, srt: `${name}.srt`, vtt: `${name}.vtt`, thumb: `${name}.jpg`, duration: timeline.duration, lufs: loud.lufs, updatedAt: new Date().toISOString() }
+    x.final = {
+      file: final,
+      srt: `${name}.srt`,
+      vtt: `${name}.vtt`,
+      thumb: `${name}.jpg`,
+      credits: credits.length ? `${name}.credits.txt` : undefined,
+      duration: timeline.duration,
+      lufs: loud.lufs,
+      updatedAt: new Date().toISOString(),
+    }
   })
 }
 

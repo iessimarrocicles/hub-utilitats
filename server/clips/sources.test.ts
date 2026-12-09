@@ -5,13 +5,17 @@ import {
   pickPexelsFile,
   pickPixabayFile,
   pickWikimediaFile,
+  parseIsoDuration,
   pixabayCandidate,
   plainText,
+  validSourceId,
+  youtubeCandidate,
   titleFromPexelsUrl,
   wikimediaCandidate,
   type PexelsVideo,
   type PixabayHit,
   type WikiPage,
+  type YouTubeVideo,
 } from './sources'
 
 const pexels: PexelsVideo = {
@@ -99,7 +103,7 @@ const wiki: WikiPage = {
         LicenseShortName: { value: 'CC BY-SA 4.0' },
         LicenseUrl: { value: 'https://creativecommons.org/licenses/by-sa/4.0' },
         AttributionRequired: { value: 'true' },
-        Categories: { value: 'Self-published work|Classrooms in Ghana|Education' },
+        Categories: { value: 'Self-published work|Classrooms in Ghana|Education|WebM videos|Video display resolution 640 x 360|Languages of Ghana' },
       },
     },
   ],
@@ -134,7 +138,7 @@ describe('Wikimedia Commons', () => {
     expect(c).toMatchObject({ source: 'wikimedia', sourceId: '149573529', title: 'Students in a classroom', author: 'Joan & Maria', duration: 53.7 })
     expect(c.license).toEqual({ name: 'CC BY-SA 4.0', url: 'https://creativecommons.org/licenses/by-sa/4.0', attributionRequired: true })
     expect(c.preview).toBe('https://x/a.240p.vp9.webm')
-    expect(c.tags).toEqual(['classrooms in ghana', 'education'])
+    expect(c.tags).toEqual(['classrooms in ghana', 'education', 'languages of ghana'])
   })
 })
 
@@ -146,5 +150,60 @@ describe('atribució', () => {
 
   it('a Wikimedia hi afig la llicència', () => {
     expect(attributionFor('wikimedia', 'Joan', { name: 'CC BY-SA 4.0', attributionRequired: true })).toBe('Vídeo de Joan, Wikimedia Commons (CC BY-SA 4.0)')
+  })
+})
+
+describe('YouTube', () => {
+  const video: YouTubeVideo = {
+    id: 'dQw4w9WgXcQ',
+    snippet: {
+      title: 'Students in a lab',
+      channelId: 'UC123',
+      channelTitle: 'Canal Ciència',
+      tags: ['Science', ' Lab '],
+      liveBroadcastContent: 'none',
+      thumbnails: { default: { url: 'd.jpg' }, medium: { url: 'm.jpg' } },
+    },
+    contentDetails: { duration: 'PT4M13S' },
+    status: { license: 'creativeCommon' },
+  }
+
+  it('llig les durades ISO 8601', () => {
+    expect(parseIsoDuration('PT4M13S')).toBe(253)
+    expect(parseIsoDuration('PT1H2M3S')).toBe(3723)
+    expect(parseIsoDuration('PT45S')).toBe(45)
+    expect(parseIsoDuration('P1DT1S')).toBe(86401)
+    expect(parseIsoDuration('xyz')).toBe(0)
+  })
+
+  it('fa un resultat amb llicència CC BY i crèdit del canal', () => {
+    const c = youtubeCandidate(video)!
+    expect(c).toMatchObject({
+      source: 'youtube',
+      sourceId: 'dQw4w9WgXcQ',
+      title: 'Students in a lab',
+      tags: ['science', 'lab'],
+      thumb: 'm.jpg',
+      duration: 253,
+      author: 'Canal Ciència',
+      authorUrl: 'https://www.youtube.com/channel/UC123',
+      pageUrl: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    })
+    expect(c.license).toMatchObject({ name: 'CC BY 3.0', attributionRequired: true })
+    expect(attributionFor('youtube', c.author, c.license)).toBe('Vídeo de Canal Ciència a YouTube (CC BY 3.0)')
+  })
+
+  it('descarta els vídeos sense Creative Commons, els directes i els ids estranys', () => {
+    expect(youtubeCandidate({ ...video, status: { license: 'youtube' } })).toBeNull()
+    expect(youtubeCandidate({ ...video, snippet: { ...video.snippet, liveBroadcastContent: 'live' } })).toBeNull()
+    expect(youtubeCandidate({ ...video, id: '../etc' })).toBeNull()
+  })
+
+  it('valida els identificadors segons la font', () => {
+    expect(validSourceId('youtube', 'dQw4w9WgXcQ')).toBe(true)
+    expect(validSourceId('youtube', 'dQw4w9WgXc')).toBe(false)
+    expect(validSourceId('youtube', 'dQw4w9WgX/Q')).toBe(false)
+    expect(validSourceId('pexels', '123')).toBe(true)
+    expect(validSourceId('pexels', 'dQw4w9WgXcQ')).toBe(false)
   })
 })

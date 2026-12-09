@@ -13,7 +13,7 @@ const FORMATS: { id: VideoFormat; label: string }[] = [
 
 export const defaultSettings = (meta: TutorialMeta): ExplainerSettings => {
   const t = meta.templates[0]
-  return { templateId: t.id, format: t.format === 'vertical' ? 'vertical' : '1080p', voice: { ...t.voice }, intro: true, outro: true, captions: true }
+  return { templateId: t.id, format: t.format === 'vertical' ? 'vertical' : '1080p', voice: { ...t.voice }, intro: true, outro: true, captions: true, useClips: true }
 }
 
 /** Plantilla, format, veu i peces opcionals. Es fa servir en crear el vídeo i en el pas d'escenes. */
@@ -97,10 +97,11 @@ export function SettingsPanel({
                 ['intro', 'Intro amb el títol'],
                 ['outro', 'Tancament'],
                 ['captions', 'Subtítols'],
+                ['useClips', 'Vídeos reals de la biblioteca de clips'],
               ] as const
             ).map(([k, label]) => (
               <label key={k} className="flex items-center gap-2">
-                <input type="checkbox" checked={value[k]} onChange={(e) => set({ [k]: e.target.checked })} />
+                <input type="checkbox" checked={!!value[k]} onChange={(e) => set({ [k]: e.target.checked })} />
                 {label}
               </label>
             ))}

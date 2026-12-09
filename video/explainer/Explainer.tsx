@@ -5,6 +5,7 @@ import type { SceneAudio, Storyboard, StyleTemplate } from '../../src/utilities/
 import { Backdrop, Intro, Outro } from '../components/Cards.tsx'
 import { fontFamily, loadTemplateFonts } from '../fonts.ts'
 import { FPS } from '../lib/timeline.ts'
+import { videoCredits } from '../../src/utilities/explainers/clips.ts'
 import { SceneLayout } from './Layouts.tsx'
 import { buildExplainerTimeline, SCENE_VOICE_DELAY, sceneDuration } from './timeline.ts'
 
@@ -24,6 +25,7 @@ export function Explainer(input: ExplainerInput) {
       {timeline.segments.map((seg, i) => (
         <Sequence key={i} from={frames(seg.from)} durationInFrames={Math.max(1, frames(seg.duration))} premountFor={30}>
           {seg.kind === 'intro' && <Intro t={t} board={board} duration={seg.duration} kicker="En pocos minutos" />}
+          {seg.kind === 'credits' && <Credits t={t} lines={videoCredits(input.scenes)} duration={seg.duration} />}
           {seg.kind === 'outro' && <Outro t={t} board={board} duration={seg.duration} closing="¡Gracias por verlo!" />}
           {seg.kind === 'scene' && (
             <SceneFrame
@@ -33,6 +35,7 @@ export function Explainer(input: ExplainerInput) {
               audio={input.audio.find((a) => a.sceneId === seg.sceneId)}
               captions={input.captions}
               first={i === 0}
+              clipBase={input.clipBase}
             />
           )}
         </Sequence>
@@ -55,6 +58,7 @@ function SceneFrame({
   audio,
   captions,
   first,
+  clipBase,
 }: {
   scene: ExplainerScene
   t: StyleTemplate
@@ -62,6 +66,7 @@ function SceneFrame({
   audio?: SceneAudio
   captions: boolean
   first?: boolean
+  clipBase?: string
 }) {
   const frame = useCurrentFrame()
   const { fps, width } = useVideoConfig()
@@ -72,7 +77,7 @@ function SceneFrame({
   if (t.transition === 'wipe') style = { clipPath: `inset(0 ${(1 - p) * 100}% 0 0)` }
   return (
     <AbsoluteFill style={style}>
-      <SceneLayout scene={scene} t={t} duration={duration} />
+      <SceneLayout scene={scene} t={t} duration={duration} clipBase={clipBase} />
       {captions && audio && <Captions audio={audio} t={t} />}
     </AbsoluteFill>
   )
@@ -127,6 +132,43 @@ function Captions({ audio, t }: { audio: SceneAudio; t: StyleTemplate }) {
   )
 }
 
+/** Crèdits dels clips reals que s'han usat. */
+function Credits({ t, lines, duration }: { t: StyleTemplate; lines: string[]; duration: number }) {
+  const frame = useCurrentFrame()
+  const { fps, width, height } = useVideoConfig()
+  const vertical = height > width
+  const opacity = interpolate(frame, [0, 0.4 * fps, (duration - 0.4) * fps, duration * fps], [0, 1, 1, 0], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+  const size = Math.max(22, Math.min(vertical ? 34 : 32, 420 / Math.max(1, lines.length)))
+  return (
+    <AbsoluteFill style={{ justifyContent: 'center', alignItems: 'center', padding: vertical ? '0 80px' : '0 200px', opacity }}>
+      <div
+        style={{
+          fontFamily: fontFamily(t.fonts.body),
+          fontWeight: 700,
+          fontSize: vertical ? 30 : 26,
+          letterSpacing: '0.18em',
+          textTransform: 'uppercase',
+          color: t.colors.accent,
+          marginBottom: 36,
+        }}
+      >
+        Vídeos
+      </div>
+      {lines.map((l, i) => {
+        const p = interpolate(frame, [(0.2 + i * 0.08) * fps, (0.6 + i * 0.08) * fps], [0, 1], { extrapolateLeft: 'clamp', extrapolateRight: 'clamp' })
+        return (
+          <div
+            key={l}
+            style={{ fontFamily: fontFamily(t.fonts.body), fontSize: size, lineHeight: 1.45, color: t.colors.text, textAlign: 'center', opacity: p, transform: `translateY(${(1 - p) * 12}px)` }}
+          >
+            {l}
+          </div>
+        )
+      })}
+    </AbsoluteFill>
+  )
+}
+
 function Progress({ segments, total, t }: { segments: ReturnType<typeof buildExplainerTimeline>['segments']; total: number; t: StyleTemplate }) {
   const frame = useCurrentFrame()
   const now = frame / FPS
@@ -152,19 +194,20 @@ export type SingleSceneInput = {
   audio?: SceneAudio & { src: string }
   template: StyleTemplate
   captions: boolean
+  clipBase?: string
 }
 
 export function singleSceneSeconds(input: Pick<SingleSceneInput, 'scene' | 'audio'>): number {
   return sceneDuration(input.scene.narration, input.audio?.duration)
 }
 
-export function SingleScene({ scene, audio, template, captions }: SingleSceneInput) {
+export function SingleScene({ scene, audio, template, captions, clipBase }: SingleSceneInput) {
   loadTemplateFonts([template.fonts.title, template.fonts.body])
   const duration = singleSceneSeconds({ scene, audio })
   return (
     <AbsoluteFill style={{ background: template.colors.background }}>
       <Backdrop t={template} />
-      <SceneFrame scene={scene} t={template} duration={duration} audio={audio} captions={captions} first />
+      <SceneFrame scene={scene} t={template} duration={duration} audio={audio} captions={captions} first clipBase={clipBase} />
       {audio && (
         <Sequence from={frames(SCENE_VOICE_DELAY)}>
           <Html5Audio src={audio.src} />

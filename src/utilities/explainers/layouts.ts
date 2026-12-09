@@ -23,7 +23,16 @@ export const LAYOUTS: LayoutInfo[] = [
   { id: 'icons', name: 'Graella d’icones', use: 'Presentar 4-6 conceptes curts, cadascun amb una icona.', fields: ['heading', 'items'], items: [4, 6] },
   { id: 'bars', name: 'Gràfic de barres', use: 'Comparar quantitats de 3-6 elements (value numèric a cada item).', fields: ['heading', 'items', 'text'], items: [3, 6] },
   { id: 'timeline', name: 'Línia de temps', use: 'Fets o etapes en ordre cronològic (3-5), amb la data o etapa a title.', fields: ['heading', 'items'], items: [3, 5] },
+  {
+    id: 'clip',
+    name: 'Vídeo real',
+    use: 'Un clip de vídeo real de la biblioteca a pantalla completa, amb un títol curt a sobre. Per a mostrar persones, llocs, accions o objectes reals.',
+    fields: ['kicker', 'heading', 'clip'],
+  },
 ]
+
+/** Dissenys que no depenen de la biblioteca de clips. */
+export const GRAPHIC_LAYOUTS = LAYOUTS.filter((l) => l.id !== 'clip')
 
 /** Icones que pot triar Claude. Noms de lucide-react. */
 export const ICONS = [

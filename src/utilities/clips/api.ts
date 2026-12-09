@@ -27,6 +27,7 @@ export type ClipChange = Partial<Pick<Clip, 'title' | 'description' | 'tags' | '
 export const clipsApi = {
   meta: () => request<ClipsMeta>('/api/clips/meta'),
   list: () => request<Clip[]>('/api/clips'),
+  semantic: (q: string) => request<{ id: string; score: number }[]>(`/api/clips/semantic?q=${encodeURIComponent(q)}`),
   saveKey: (source: StockSource, key: string) => request<{ ok: true }>(`/api/clips/keys/${source}`, json('PUT', { key })),
   search: (q: string, page = 1, source?: StockSource) =>
     request<{ results: ClipCandidate[]; errors: Partial<Record<StockSource, string>> }>(
@@ -41,6 +42,10 @@ export const clipsApi = {
   },
   patch: (id: string, change: ClipChange) => request<Clip>(`/api/clips/${id}`, json('PATCH', change)),
   remove: (id: string) => request<{ ok: true }>(`/api/clips/${id}`, { method: 'DELETE' }),
+  scenes: (id: string) => request<Job>(`/api/clips/${id}/scenes`, { method: 'POST' }),
+  split: (id: string, scenes: number[]) => request<Job>(`/api/clips/${id}/split`, json('POST', { scenes })),
+  tag: (id: string) => request<Job>(`/api/clips/${id}/tag`, { method: 'POST' }),
+  tagPending: () => request<Job>('/api/clips/tag-pending', { method: 'POST' }),
   job: (id: string) => request<Job>(`/api/jobs/${id}`),
 }
 

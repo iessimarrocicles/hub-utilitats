@@ -1,6 +1,6 @@
 /** Biblioteca de clips: vídeos curts amb llicència per a usar als vídeos fets des d'un prompt. */
 
-export type StockSource = 'pexels' | 'pixabay' | 'wikimedia'
+export type StockSource = 'pexels' | 'pixabay' | 'wikimedia' | 'youtube'
 export type ClipSource = StockSource | 'propi'
 
 export interface ClipLicense {
@@ -35,6 +35,21 @@ export interface Clip {
   outPoint?: number
   favorite: boolean
   addedAt: string
+  /** Clip del qual s'ha tret aquesta escena. */
+  parentId?: string
+  /** Escenes detectades, a punt per a convertir-les en clips. */
+  scenes?: ClipScene[]
+  /** Títol, descripció i etiquetes revisats per Claude mirant el vídeo. */
+  autoTagged?: boolean
+}
+
+export interface ClipScene {
+  start: number
+  end: number
+  /** Miniatura de l'escena dins de la carpeta de la biblioteca. */
+  thumb: string
+  /** Clip que se n'ha fet, si ja s'ha creat. */
+  clipId?: string
 }
 
 /** Un resultat de cerca, encara no descarregat. */
@@ -65,7 +80,7 @@ export interface ClipsMeta {
   freeBytes: number | null
 }
 
-export type ClipJobKind = 'clip-import'
+export type ClipJobKind = 'clip-import' | 'clip-scenes' | 'clip-split' | 'clip-tag'
 
 export const OWN_LICENSES: (ClipLicense & { id: string })[] = [
   { id: 'propi', name: 'Material propi', attributionRequired: false },

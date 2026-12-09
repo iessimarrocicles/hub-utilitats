@@ -9,11 +9,15 @@ import { Button, Field, Notice, Section } from '../../components/ui'
 import { JobProgress } from '../reels/auto/components'
 import { tutorialsApi, type TutorialMeta } from '../tutorials/api'
 import type { StyleTemplate } from '../tutorials/types'
+import { clipFileUrl, clipsApi } from '../clips/api'
+import type { Clip } from '../clips/types'
+import { serverUrl } from '../reels/auto/api'
 import { explainerFileUrl, explainersApi, useExplainerJob } from './api'
+import { sceneClipFrom } from './clips'
 import { STATUS } from './ExplainersPage'
 import { ICONS, LAYOUTS, layoutInfo } from './layouts'
 import { SettingsPanel } from './SettingsPanel'
-import type { ContentItem, ExplainerInput, ExplainerProject, ExplainerScene, LayoutId, SceneContent } from './types'
+import type { ContentItem, ExplainerInput, ExplainerProject, ExplainerScene, LayoutId, SceneClip, SceneContent } from './types'
 
 type Step = 'guio' | 'escenes' | 'video'
 
@@ -293,6 +297,7 @@ function useInput(project: ExplainerProject, template: StyleTemplate): Explainer
       intro: project.settings.intro,
       outro: project.settings.outro,
       captions: project.settings.captions,
+      clipBase: `${serverUrl()}/files/clips`,
     }),
     [project, template],
   )
@@ -434,7 +439,7 @@ function Preview({ component, input, scene }: { component: 'full' | 'scene'; inp
     )
   }
   const audio = input.audio.find((a) => a.sceneId === scene!.id)
-  const props = { scene: scene!, audio, template: input.template, captions: input.captions }
+  const props = { scene: scene!, audio, template: input.template, captions: input.captions, clipBase: input.clipBase }
   const frames = Math.max(1, Math.round(singleSceneSeconds(props) * FPS))
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-black" style={{ maxWidth: vertical ? 300 : '100%' }}>
@@ -534,10 +539,103 @@ function SceneCard({
             </select>
           </Field>
           {info && <p className="text-xs text-muted">{info.use}</p>}
+          {info?.fields.includes('clip') && <ClipPicker scene={draft} value={draft.content?.clip} onChange={(clip) => setContent({ clip })} />}
           <ContentEditor fields={info?.fields ?? []} content={draft.content ?? {}} onChange={setContent} layout={draft.layout} />
         </div>
       </div>
     </section>
+  )
+}
+
+/** Tria el clip d'una escena «Vídeo real»: primer els més semblants al que diu l'escena. */
+function ClipPicker({ scene, value, onChange }: { scene: ExplainerScene; value?: SceneClip; onChange: (c: SceneClip) => void }) {
+  const [open, setOpen] = useState(!value)
+  const [clips, setClips] = useState<Clip[] | null>(null)
+  const [order, setOrder] = useState<string[]>([])
+  const [q, setQ] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const search = useCallback(async (text: string) => {
+    setBusy(true)
+    setError('')
+    try {
+      const [all, ranked] = await Promise.all([clipsApi.list(), text.trim().length >= 2 ? clipsApi.semantic(text) : Promise.resolve([])])
+      setClips(all)
+      setOrder(ranked.map((r) => r.id))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }, [])
+  useEffect(() => {
+    if (open && clips == null) void search(`${scene.visual} ${scene.narration}`)
+  }, [open, clips, scene.visual, scene.narration, search])
+
+  const sorted = useMemo(() => {
+    if (!clips) return []
+    const pos = new Map(order.map((id, i) => [id, i]))
+    // Primer els que ha trobat la cerca, en ordre; després la resta.
+    return [...clips].sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9))
+  }, [clips, order])
+
+  return (
+    <div className="space-y-2 rounded-md border border-line p-3">
+      <p className="text-sm font-semibold">Clip</p>
+      {value ? (
+        <div className="flex items-center gap-3">
+          <video src={clipFileUrl(value.file)} muted className="aspect-video w-32 rounded bg-black object-cover" />
+          <div className="min-w-0 flex-1 text-sm">
+            <p className="truncate font-semibold">{value.title}</p>
+            <p className="truncate text-xs text-muted">{value.credit || 'Material propi'}</p>
+          </div>
+          <Button onClick={() => setOpen((v) => !v)}>{open ? 'Tancar' : 'Canviar'}</Button>
+        </div>
+      ) : (
+        <p className="text-sm text-muted">Tria un clip de la biblioteca.</p>
+      )}
+      {open && (
+        <div className="space-y-2">
+          <form
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void search(q || `${scene.visual} ${scene.narration}`)
+            }}
+          >
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Busca per significat: «alumnes treballant en grup»" className={input} />
+            <Button type="submit" disabled={busy}>
+              Buscar
+            </Button>
+          </form>
+          {error && <Notice>{error}</Notice>}
+          {busy && clips == null && <p className="text-sm text-muted">Buscant els clips que millor encaixen…</p>}
+          {clips && clips.length === 0 && (
+            <p className="text-sm text-muted">
+              La biblioteca és buida. Afig clips a la <Link to="/clips" className="underline">Biblioteca de clips</Link>.
+            </p>
+          )}
+          <ul className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto">
+            {sorted.map((c) => (
+              <li key={c.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onChange(sceneClipFrom(c))
+                    setOpen(false)
+                  }}
+                  className={`block w-full overflow-hidden rounded border text-left hover:border-accent ${value?.id === c.id ? 'border-accent' : 'border-line'}`}
+                >
+                  <img src={clipFileUrl(c.thumb)} alt="" loading="lazy" className="aspect-video w-full object-cover" />
+                  <span className="block truncate px-1.5 py-1 text-xs">{c.title}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -639,6 +737,7 @@ function FinalStep({ project }: { project: ExplainerProject }) {
           { file: f.srt, label: 'Subtítols (SRT)' },
           { file: f.vtt, label: 'Subtítols (VTT)' },
           { file: f.thumb, label: 'Miniatura' },
+          ...(f.credits ? [{ file: f.credits, label: 'Crèdits dels clips' }] : []),
         ].map((d) => (
           <a key={d.file} href={explainerFileUrl(project.id, d.file, v)} download={d.file}>
             <Button>

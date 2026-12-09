@@ -1,5 +1,16 @@
-import { ICONS, LAYOUTS } from '../../src/utilities/explainers/layouts.ts'
-import type { ExplainerProject, ExplainerScene } from '../../src/utilities/explainers/types.ts'
+import { GRAPHIC_LAYOUTS, ICONS, LAYOUTS } from '../../src/utilities/explainers/layouts.ts'
+import type { ExplainerProject, ExplainerScene, SceneContent } from '../../src/utilities/explainers/types.ts'
+
+/** Un clip de la biblioteca tal com el veu Claude. */
+export interface ClipHint {
+  id: string
+  title: string
+  description: string
+  seconds: number
+}
+
+const layoutsFor = (withClips: boolean) => (withClips ? LAYOUTS : GRAPHIC_LAYOUTS)
+const hintLine = (c: ClipHint) => `[${c.id}] ${c.title}${c.description ? ` — ${c.description}` : ''} (${Math.round(c.seconds)} s)`
 
 // --- 1. Guió --------------------------------------------------------------------
 
@@ -29,10 +40,21 @@ export interface ScriptResult {
   scenes: { narration: string; visual: string }[]
 }
 
-const layoutList = () => LAYOUTS.map((l) => `- ${l.id} (${l.name}): ${l.use}`).join('\n')
+const layoutList = (withClips: boolean) => layoutsFor(withClips).map((l) => `- ${l.id} (${l.name}): ${l.use}`).join('\n')
 
-export function scriptPrompt(p: Pick<ExplainerProject, 'prompt' | 'audience' | 'minutes'>): string {
-  return `Eres guionista de vídeos explicativos con motion graphics (texto animado, iconos, esquemas, cifras; sin imágenes reales ni personas). Escribe el guion de un vídeo en castellano.
+/** Si hi ha clips, Claude sap quins vídeos reals té a mà per a planificar les escenes. */
+function clipsForScript(clips: ClipHint[]): string {
+  return `
+
+CLIPS DE VÍDEO REAL DISPONIBLES (los más relacionados con el tema):
+${clips.map(hintLine).join('\n')}
+- Puedes usar el diseño "clip" en las escenas que hablen de algo que se vea en uno de estos clips (personas, lugares, acciones). Nombra el clip en "visual".
+- Úsalo con medida: como mucho una de cada tres escenas, y nunca en dos escenas seguidas. El resto, motion graphics.`
+}
+
+export function scriptPrompt(p: Pick<ExplainerProject, 'prompt' | 'audience' | 'minutes'>, clips: ClipHint[] = []): string {
+  const withClips = clips.length > 0
+  return `Eres guionista de vídeos explicativos con motion graphics (texto animado, iconos, esquemas, cifras${withClips ? ') y, en algunas escenas, clips de vídeo real de una biblioteca' : '; sin imágenes reales ni personas)'}. Escribe el guion de un vídeo en castellano.
 
 TEMA Y PETICIÓN DEL USUARIO:
 ${p.prompt.trim()}
@@ -46,10 +68,10 @@ CÓMO ESCRIBIRLO
 - La primera escena engancha (una pregunta, una cifra o un problema). La última cierra con la idea principal o una llamada a la acción.
 - Narración: castellano natural para leer en voz alta, frases cortas, segunda persona cuando encaje. Escribe los números y las siglas como se pronuncian. Nada de acotaciones ni emojis.
 - "visual": describe en una frase qué se ve en pantalla. Debe poderse hacer con uno de estos diseños (nómbralo):
-${layoutList()}
+${layoutList(withClips)}
 - Varía los diseños: no repitas el mismo en escenas seguidas.
 - No inventes datos concretos (cifras, fechas, citas) si no son conocidos y verificables; si los usas, que sean redondos y prudentes.
-- "title": 8 palabras como máximo. "summary": una frase de 25 palabras como máximo para la portada.`
+- "title": 8 palabras como máximo. "summary": una frase de 25 palabras como máximo para la portada.${withClips ? clipsForScript(clips) : ''}`
 }
 
 // --- 2. Disseny de les escenes ------------------------------------------------------
@@ -63,10 +85,14 @@ const ITEM_SCHEMA = {
 }
 const SIDE_SCHEMA = { type: 'object', additionalProperties: false, required: ['title', 'items'], properties: { title: STR, items: { type: 'array', items: STR } } }
 
-export const CONTENT_SCHEMA = {
+export const CONTENT_SCHEMA = contentSchema(false)
+
+function contentSchema(withClips: boolean) {
+  return {
   type: 'object',
   additionalProperties: false,
   properties: {
+    ...(withClips ? { clipId: STR } : {}),
     kicker: STR,
     heading: STR,
     text: STR,
@@ -77,28 +103,39 @@ export const CONTENT_SCHEMA = {
     quote: STR,
     author: STR,
   },
+  }
 }
 
-const SCENE_DESIGN_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['layout', 'content'],
-  properties: { layout: { enum: LAYOUTS.map((l) => l.id) }, content: CONTENT_SCHEMA },
+/** El contingut tal com el torna Claude: amb l'id del clip triat, que després es resol. */
+export type DesignedContent = SceneContent & { clipId?: string }
+
+export function designSchema(withClips: boolean) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['scenes'],
+    properties: {
+      scenes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['layout', 'content'],
+          properties: { layout: { enum: layoutsFor(withClips).map((l) => l.id) }, content: contentSchema(withClips) },
+        },
+      },
+    },
+  }
 }
 
-export const DESIGN_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['scenes'],
-  properties: { scenes: { type: 'array', items: SCENE_DESIGN_SCHEMA } },
-} as const
+export const DESIGN_SCHEMA = designSchema(false)
 
 export interface DesignResult {
-  scenes: { layout: ExplainerScene['layout']; content: NonNullable<ExplainerScene['content']> }[]
+  scenes: { layout: ExplainerScene['layout']; content: DesignedContent }[]
 }
 
-const designRules = () => `DISEÑOS DISPONIBLES (campos que usa cada uno):
-${LAYOUTS.map((l) => `- ${l.id}: ${l.use} Campos: ${l.fields.join(', ')}${l.items ? `; items: ${l.items[0]}-${l.items[1]}` : ''}.`).join('\n')}
+const designRules = (withClips = false) => `DISEÑOS DISPONIBLES (campos que usa cada uno):
+${layoutsFor(withClips).map((l) => `- ${l.id}: ${l.use} Campos: ${l.fields.join(', ')}${l.items ? `; items: ${l.items[0]}-${l.items[1]}` : ''}.`).join('\n')}
 
 REGLAS DE TEXTO EN PANTALLA (se leen mientras suena la voz, deben ser muy breves):
 - heading: 8 palabras como máximo. kicker: 1-3 palabras. text: 14 palabras como máximo.
@@ -108,35 +145,51 @@ REGLAS DE TEXTO EN PANTALLA (se leen mientras suena la voz, deben ser muy breves
 - bars: cada item con value numérico; timeline: la fecha o etapa en items[].title y el hecho en items[].text.
 - stat: value es la cifra tal como se muestra («87 %», «3x», «2.400»).
 - comparison: left es lo malo / lo de antes; right lo bueno / lo de ahora.
-- Rellena solo los campos que usa el diseño elegido. Todo en castellano.`
+- Rellena solo los campos que usa el diseño elegido. Todo en castellano.${
+  withClips
+    ? `
+- clip: pon en clipId el id (entre corchetes) de uno de los clips propuestos para ESA escena, el que mejor muestre lo que dice la narración.
+  Úsalo solo si el clip encaja de verdad; si ninguno encaja, elige otro diseño. heading: 6 palabras como máximo; kicker opcional.
+  No repitas el mismo clip en dos escenas.`
+    : ''
+}`
 
-export function designPrompt(p: Pick<ExplainerProject, 'title' | 'scenes'>): string {
+const candidatesFor = (list: ClipHint[] | undefined) =>
+  list?.length ? `\n   Clips propuestos: ${list.map(hintLine).join('; ')}` : ''
+
+export function designPrompt(p: Pick<ExplainerProject, 'title' | 'scenes'>, candidates: ClipHint[][] = []): string {
+  const withClips = candidates.some((c) => c.length > 0)
   return `Diseña cada escena de un vídeo explicativo con motion graphics titulado «${p.title ?? ''}». Para cada escena elige el diseño que mejor cuente su idea visual y escribe el texto que aparecerá en pantalla.
 
 ESCENAS (en orden; devuelve exactamente ${p.scenes.length}, en el mismo orden):
-${p.scenes.map((s, i) => `${i + 1}. Narración: ${s.narration}\n   Idea visual: ${s.visual}`).join('\n')}
+${p.scenes.map((s, i) => `${i + 1}. Narración: ${s.narration}\n   Idea visual: ${s.visual}${candidatesFor(candidates[i])}`).join('\n')}
 
-${designRules()}
+${designRules(withClips)}
 - Respeta el diseño que nombra la idea visual salvo que otro encaje claramente mejor. Varía: no pongas el mismo diseño en escenas seguidas.`
 }
 
 // --- 3. Refer una escena ------------------------------------------------------------
 
-export const REDO_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['narration', 'visual', 'layout', 'content'],
-  properties: { narration: STR, visual: STR, layout: { enum: LAYOUTS.map((l) => l.id) }, content: CONTENT_SCHEMA },
-} as const
+export function redoSchema(withClips: boolean) {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['narration', 'visual', 'layout', 'content'],
+    properties: { narration: STR, visual: STR, layout: { enum: layoutsFor(withClips).map((l) => l.id) }, content: contentSchema(withClips) },
+  }
+}
+
+export const REDO_SCHEMA = redoSchema(false)
 
 export interface RedoResult {
   narration: string
   visual: string
   layout: ExplainerScene['layout']
-  content: NonNullable<ExplainerScene['content']>
+  content: DesignedContent
 }
 
-export function redoPrompt(p: Pick<ExplainerProject, 'title' | 'scenes'>, index: number, instruction: string): string {
+export function redoPrompt(p: Pick<ExplainerProject, 'title' | 'scenes'>, index: number, instruction: string, candidates: ClipHint[] = []): string {
+  const withClips = candidates.length > 0
   const s = p.scenes[index]
   const around = (i: number) => (p.scenes[i] ? `${p.scenes[i].narration}` : '(ninguna)')
   return `Rehaz una escena de un vídeo explicativo con motion graphics titulado «${p.title ?? ''}», siguiendo la indicación del usuario.
@@ -148,11 +201,11 @@ ESCENA ACTUAL
 - Narración: ${s.narration}
 - Idea visual: ${s.visual}
 - Diseño: ${s.layout ?? '(sin diseño)'}
-- Contenido: ${JSON.stringify(s.content ?? {})}
+- Contenido: ${JSON.stringify(s.content?.clip ? { ...s.content, clip: undefined, clipId: s.content.clip.id } : (s.content ?? {}))}${candidatesFor(candidates)}
 
 INDICACIÓN DEL USUARIO: ${instruction.trim() || 'Mejora el diseño para que sea más claro y visual.'}
 
 Cambia la narración solo si la indicación lo pide o es imprescindible; si no, devuélvela igual, palabra por palabra.
 
-${designRules()}`
+${designRules(withClips)}`
 }

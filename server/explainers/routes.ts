@@ -9,6 +9,8 @@ import type { JobContext } from '../jobs.ts'
 import { latestJob, runningJob, startJob } from '../jobs.ts'
 import { newId } from '../store.ts'
 import { friendlyError } from '../tutorials/browser.ts'
+import { sceneClipFrom } from '../../src/utilities/explainers/clips.ts'
+import { listClips } from '../clips/store.ts'
 import { designScenes, makeVoice, redoScene, renderExplainer, writeScript } from './pipeline.ts'
 import { explainerDir, getExplainer, listExplainers, saveExplainer, updateExplainer } from './store.ts'
 
@@ -26,7 +28,7 @@ async function project(req: Request): Promise<ExplainerProject> {
 }
 
 function settingsFrom(body: Partial<ExplainerSettings> | undefined, base?: ExplainerSettings): ExplainerSettings {
-  const b = base ?? { templateId: 'minimal-clar', format: '1080p', voice: { engine: 'kokoro', voice: 'ef_dora', speed: 1 }, intro: true, outro: true, captions: true }
+  const b = base ?? { templateId: 'minimal-clar', format: '1080p', voice: { engine: 'kokoro', voice: 'ef_dora', speed: 1 }, intro: true, outro: true, captions: true, useClips: true }
   const v = body?.voice
   return {
     templateId: body?.templateId ? clip(body.templateId, 80) : b.templateId,
@@ -41,7 +43,32 @@ function settingsFrom(body: Partial<ExplainerSettings> | undefined, base?: Expla
     intro: body?.intro ?? b.intro,
     outro: body?.outro ?? b.outro,
     captions: body?.captions ?? b.captions,
+    useClips: body?.useClips ?? b.useClips ?? false,
   }
+}
+
+/**
+ * Els clips de les escenes que arriben de la interfície es tornen a llegir de la biblioteca:
+ * el fitxer i els crèdits no venen mai del navegador. El tros (inici i final) sí, dins del clip.
+ */
+async function withLibraryClips(scenes: ExplainerScene[], previous: ExplainerScene[]): Promise<ExplainerScene[]> {
+  if (!scenes.some((s) => s.content?.clip)) return scenes
+  const library = new Map((await listClips()).map((c) => [c.id, c]))
+  const before = new Map(previous.map((s) => s.content?.clip).filter((c) => !!c).map((c) => [c!.id, c!]))
+  return scenes.map((s) => {
+    const wanted = s.content?.clip
+    if (!wanted || !s.content) return s
+    const lib = library.get(String(wanted.id))
+    const base = lib ? sceneClipFrom(lib) : before.get(String(wanted.id))
+    if (!base) {
+      const { clip: _c, ...rest } = s.content
+      return { ...s, content: rest }
+    }
+    const max = lib ? lib.duration : base.end
+    const start = Math.min(Math.max(0, Number(wanted.start) || 0), Math.max(0, max - 0.5))
+    const end = Math.min(max, Math.max(start + 0.5, Number(wanted.end) || max))
+    return { ...s, content: { ...s.content, clip: { ...base, start, end } } }
+  })
 }
 
 /** Escenes que arriben de la interfície: només els camps coneguts i amb disseny vàlid. */
@@ -130,6 +157,7 @@ export function registerExplainerRoutes(app: Express): void {
         scenes?: unknown
         settings?: Partial<ExplainerSettings>
       }
+      const scenes = body.scenes ? await withLibraryClips(scenesFrom(body.scenes), p.scenes) : undefined
       res.json(
         await updateExplainer(p.id, (x) => {
           if (body.name != null) x.name = clip(body.name, 120)
@@ -138,8 +166,8 @@ export function registerExplainerRoutes(app: Express): void {
           if (body.prompt != null) x.prompt = clip(body.prompt, 6000)
           if (body.audience != null) x.audience = clip(body.audience, 600)
           if (body.minutes != null) x.minutes = Math.min(10, Math.max(0.5, Number(body.minutes)))
-          if (body.scenes) {
-            x.scenes = scenesFrom(body.scenes)
+          if (scenes) {
+            x.scenes = scenes
             x.final = undefined
           }
           if (body.settings) x.settings = settingsFrom(body.settings, x.settings)

@@ -2,7 +2,7 @@
 import type { SceneAudio, StyleTemplate, VideoFormat, VoiceOptions } from '../tutorials/types'
 
 /** Dissenys d'escena disponibles. Claude en tria un per escena i n'emplena els camps. */
-export type LayoutId = 'title' | 'statement' | 'bullets' | 'stat' | 'comparison' | 'steps' | 'quote' | 'icons' | 'bars' | 'timeline'
+export type LayoutId = 'title' | 'statement' | 'bullets' | 'stat' | 'comparison' | 'steps' | 'quote' | 'icons' | 'bars' | 'timeline' | 'clip'
 
 export interface ContentItem {
   title: string
@@ -27,6 +27,20 @@ export interface SceneContent {
   /** «quote» */
   quote?: string
   author?: string
+  /** «clip»: vídeo real de la biblioteca de clips. */
+  clip?: SceneClip
+}
+
+/** Un clip de la biblioteca dins d'una escena. Porta les dades dels crèdits perquè el vídeo no depenga de la biblioteca. */
+export interface SceneClip {
+  id: string
+  file: string
+  title: string
+  /** Tros del clip que es mostra, en segons. */
+  start: number
+  end: number
+  /** Línia dels crèdits finals («Autor · Pexels»). Buida si no cal citar ningú. */
+  credit: string
 }
 
 export type SceneStatus = 'pendent' | 'aprovada'
@@ -53,6 +67,8 @@ export interface ExplainerSettings {
   intro: boolean
   outro: boolean
   captions: boolean
+  /** Usar vídeos reals de la biblioteca de clips en algunes escenes. */
+  useClips?: boolean
 }
 
 export interface ExplainerProject {
@@ -70,7 +86,7 @@ export interface ExplainerProject {
   summary?: string
   scenes: ExplainerScene[]
   audio?: SceneAudio[]
-  final?: { file: string; srt: string; vtt: string; thumb: string; duration: number; lufs: number | null; updatedAt: string }
+  final?: { file: string; srt: string; vtt: string; thumb: string; credits?: string; duration: number; lufs: number | null; updatedAt: string }
   lastError?: string
   notices?: string[]
 }
@@ -88,4 +104,6 @@ export type ExplainerInput = {
   intro: boolean
   outro: boolean
   captions: boolean
+  /** Adreça de la carpeta de fitxers de la biblioteca de clips. */
+  clipBase: string
 }

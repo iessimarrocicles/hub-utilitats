@@ -4,6 +4,7 @@ export const SOURCE_INFO: Record<StockSource, { name: string; keyUrl?: string; e
   pexels: { name: 'Pexels', keyUrl: 'https://www.pexels.com/api/new/', envVar: 'PEXELS_API_KEY' },
   pixabay: { name: 'Pixabay', keyUrl: 'https://pixabay.com/api/docs/', envVar: 'PIXABAY_API_KEY' },
   wikimedia: { name: 'Wikimedia Commons' },
+  youtube: { name: 'YouTube', keyUrl: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com', envVar: 'YOUTUBE_API_KEY' },
 }
 
 /** Les claus es lligen cada vegada perquè es puguen desar des de la interfície sense reiniciar. */
@@ -17,14 +18,17 @@ export const sourceReady = (s: StockSource) => !needsKey(s) || !!sourceKey(s)
 /** Wikimedia demana que els programes s'identifiquen; sense dades personals. */
 export const USER_AGENT = 'hub-utilitats/0.1 (eina local per a fer vídeos educatius)'
 
-export const LICENSES: Record<'pexels' | 'pixabay', ClipLicense> = {
+export const LICENSES: Record<'pexels' | 'pixabay' | 'youtube', ClipLicense> = {
   pexels: { name: 'Llicència de Pexels', url: 'https://www.pexels.com/license/', attributionRequired: false },
   pixabay: { name: 'Llicència de Pixabay', url: 'https://pixabay.com/service/license-summary/', attributionRequired: false },
+  // YouTube només ofereix una llicència lliure: Creative Commons BY 3.0.
+  youtube: { name: 'CC BY 3.0', url: 'https://creativecommons.org/licenses/by/3.0/deed.ca', attributionRequired: true },
 }
 
 export function attributionFor(source: StockSource, author: string, license?: ClipLicense): string {
   const who = author || 'autor desconegut'
   if (source === 'wikimedia') return `Vídeo de ${who}, Wikimedia Commons${license ? ` (${license.name})` : ''}`
+  if (source === 'youtube') return `Vídeo de ${who} a YouTube (${(license ?? LICENSES.youtube).name})`
   return `Vídeo de ${who} a ${SOURCE_INFO[source].name}`
 }
 
@@ -184,6 +188,9 @@ function pickWikimediaPreview(p: WikiPage): string | undefined {
   return (all.find((d) => short(d) >= 240) ?? all[0])?.src
 }
 
+/** Categories de Commons que parlen del fitxer i no del que es veu. */
+const WIKI_META_CATEGORY = /self-published|uploaded|license|cc-|pd-|\bfiles?\b|\bvideos?\b|wiki|resolution|webm|ogv|ogg|\bpages?\b|\bcategor/i
+
 export function wikimediaCandidate(p: WikiPage): ClipCandidate | null {
   const info = p.imageinfo?.[0]
   if (!info) return null
@@ -197,7 +204,7 @@ export function wikimediaCandidate(p: WikiPage): ClipCandidate | null {
   const tags = (m.Categories?.value ?? '')
     .split('|')
     .map((t) => t.trim().toLowerCase())
-    .filter((t) => t && !/self-published|uploaded|license|cc-|pd-|files |videos |wiki/i.test(t))
+    .filter((t) => t && !WIKI_META_CATEGORY.test(t))
     .slice(0, 8)
   return {
     source: 'wikimedia',
@@ -229,8 +236,100 @@ async function wikiPages(params: string): Promise<WikiPage[]> {
   return (data.query?.pages ?? []).sort((a, b) => (a.index ?? 0) - (b.index ?? 0))
 }
 
+// --- YouTube (només vídeos Creative Commons) ---------------------------------------
+
+export interface YouTubeVideo {
+  id: string
+  snippet?: {
+    title?: string
+    description?: string
+    channelId?: string
+    channelTitle?: string
+    tags?: string[]
+    liveBroadcastContent?: string
+    thumbnails?: Partial<Record<'default' | 'medium' | 'high' | 'standard' | 'maxres', { url: string; width?: number; height?: number }>>
+  }
+  contentDetails?: { duration?: string; definition?: string }
+  status?: { license?: string }
+}
+
+/** «PT1H2M3S» → 3723 segons. */
+export function parseIsoDuration(iso = ''): number {
+  const m = iso.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+(?:\.\d+)?)S)?)?$/)
+  if (!m) return 0
+  const [, d, h, min, sec] = m
+  return Number(d ?? 0) * 86400 + Number(h ?? 0) * 3600 + Number(min ?? 0) * 60 + Number(sec ?? 0)
+}
+
+export const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/
+/** Els vídeos de YouTube solen ser llargs; després es poden dividir en escenes. */
+export const YOUTUBE_MAX_SECONDS = 30 * 60
+
+/** Un vídeo de YouTube com a resultat, només si té llicència Creative Commons i no és en directe. */
+export function youtubeCandidate(v: YouTubeVideo): ClipCandidate | null {
+  if (!YOUTUBE_ID.test(v.id) || v.status?.license !== 'creativeCommon') return null
+  const sn = v.snippet ?? {}
+  if (sn.liveBroadcastContent && sn.liveBroadcastContent !== 'none') return null
+  const thumbs = sn.thumbnails ?? {}
+  return {
+    source: 'youtube',
+    sourceId: v.id,
+    title: sn.title?.trim() || 'Vídeo de YouTube',
+    tags: (sn.tags ?? []).map((t) => t.trim().toLowerCase()).filter(Boolean).slice(0, 8),
+    thumb: (thumbs.medium ?? thumbs.high ?? thumbs.default)?.url ?? '',
+    duration: parseIsoDuration(v.contentDetails?.duration),
+    // L'API no diu la mida exacta; ho sabrem en descarregar-lo.
+    width: 0,
+    height: 0,
+    author: sn.channelTitle ?? '',
+    authorUrl: sn.channelId ? `https://www.youtube.com/channel/${encodeURIComponent(sn.channelId)}` : undefined,
+    pageUrl: `https://www.youtube.com/watch?v=${v.id}`,
+    license: LICENSES.youtube,
+  }
+}
+
+const YT_API = 'https://www.googleapis.com/youtube/v3'
+/** YouTube pagina amb fitxes, no amb números: es recorden per a «Més resultats». */
+const ytPageTokens = new Map<string, string>()
+
+async function youtubeVideos(ids: string[], key: string): Promise<YouTubeVideo[]> {
+  if (ids.length === 0) return []
+  const url = `${YT_API}/videos?part=snippet,contentDetails,status&id=${ids.join(',')}&key=${encodeURIComponent(key)}`
+  return (await getJson<{ items?: YouTubeVideo[] }>(url)).items ?? []
+}
+
+async function searchYouTube(query: string, page: number, key: string): Promise<ClipCandidate[]> {
+  const q = query.slice(0, 200)
+  let token = ''
+  if (page > 1) {
+    token = ytPageTokens.get(`${q}|${page}`) ?? ''
+    if (!token) return []
+  }
+  const url =
+    `${YT_API}/search?part=id&type=video&videoLicense=creativeCommon&safeSearch=strict&maxResults=20` +
+    `&q=${encodeURIComponent(q)}${token ? `&pageToken=${encodeURIComponent(token)}` : ''}&key=${encodeURIComponent(key)}`
+  const data = await getJson<{ items?: { id?: { videoId?: string } }[]; nextPageToken?: string }>(url)
+  if (data.nextPageToken) {
+    if (ytPageTokens.size > 500) ytPageTokens.clear()
+    ytPageTokens.set(`${q}|${page + 1}`, data.nextPageToken)
+  }
+  const ids = (data.items ?? []).map((i) => i.id?.videoId ?? '').filter((id) => YOUTUBE_ID.test(id))
+  // La cerca no diu la durada ni confirma la llicència: es demanen els detalls.
+  const byId = new Map((await youtubeVideos(ids, key)).map((v) => [v.id, v]))
+  return ids
+    .map((id) => byId.get(id))
+    .map((v) => (v ? youtubeCandidate(v) : null))
+    .filter((c): c is ClipCandidate => !!c && c.duration > 0 && c.duration <= YOUTUBE_MAX_SECONDS)
+}
+
 async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(20_000) })
+  if (res.status === 403 && url.startsWith(YT_API)) {
+    const body = await res.text().catch(() => '')
+    if (/quota/i.test(body)) throw new Error('Has gastat les cerques de hui de YouTube (unes 100 al dia). Demà tornaran a funcionar.')
+    throw new Error('La clau no és vàlida o no té activada la «YouTube Data API v3».')
+  }
+  if (res.status === 400 && url.startsWith(YT_API)) throw new Error('La clau no és vàlida.')
   if (res.status === 401 || res.status === 403) throw new Error('La clau no és vàlida.')
   if (res.status === 429) throw new Error('Has fet massa cerques seguides. Espera un moment.')
   if (!res.ok) throw new Error(`Ha respost amb l’error ${res.status}.`)
@@ -252,6 +351,7 @@ export async function searchSource(source: StockSource, query: string, page: num
       .filter((c): c is ClipCandidate => !!c && c.duration <= WIKI_MAX_SECONDS)
   }
   const key = requireKey(source)
+  if (source === 'youtube') return searchYouTube(query, page, key)
   if (source === 'pexels') {
     const url = `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=20&page=${page}`
     const data = await getJson<{ videos?: PexelsVideo[] }>(url, { headers: { Authorization: key } })
@@ -262,12 +362,24 @@ export async function searchSource(source: StockSource, query: string, page: num
   return (data.hits ?? []).map(pixabayCandidate)
 }
 
+/** Identificador vàlid per a cada font: numèric, o els 11 caràcters de YouTube. */
+export const validSourceId = (source: StockSource, id: string) => (source === 'youtube' ? YOUTUBE_ID.test(id) : /^\d{1,15}$/.test(id))
+
 /**
  * Torna a demanar el vídeo a la font per id: l'adreça de descàrrega no ve mai del navegador,
- * així el servidor només baixa fitxers de Pexels o Pixabay.
+ * així el servidor només baixa fitxers de les fonts conegudes. De YouTube no hi ha adreça
+ * directa: el baixa yt-dlp a partir de l'id.
  */
-export async function fetchForImport(source: StockSource, sourceId: string): Promise<{ candidate: ClipCandidate; downloadUrl: string }> {
-  if (!/^\d{1,15}$/.test(sourceId)) throw new Error('Identificador de vídeo no vàlid.')
+export async function fetchForImport(source: StockSource, sourceId: string): Promise<{ candidate: ClipCandidate; downloadUrl?: string }> {
+  if (!validSourceId(source, sourceId)) throw new Error('Identificador de vídeo no vàlid.')
+  if (source === 'youtube') {
+    const v = (await youtubeVideos([sourceId], requireKey(source)))[0]
+    if (!v) throw new Error('YouTube no ha trobat aquest vídeo.')
+    const candidate = youtubeCandidate(v)
+    if (!candidate) throw new Error('Aquest vídeo no té llicència Creative Commons: no es pot afegir.')
+    if (candidate.duration > YOUTUBE_MAX_SECONDS) throw new Error('Aquest vídeo és massa llarg per a la biblioteca (més de 30 minuts).')
+    return { candidate }
+  }
   if (source === 'wikimedia') {
     const page = (await wikiPages(`pageids=${sourceId}`))[0]
     const candidate = page && wikimediaCandidate(page)

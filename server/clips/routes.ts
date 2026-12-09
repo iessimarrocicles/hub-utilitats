@@ -7,14 +7,16 @@ import { startJob } from '../jobs.ts'
 import { setEnvVar } from '../lib/env.ts'
 import { removeIfExists } from '../media.ts'
 import { isSafeId, newId } from '../store.ts'
-import { attributionFor, fetchForImport, needsKey, searchSource, SOURCE_INFO, sourceReady, USER_AGENT } from './sources.ts'
-import { addClip, download, listClips, MEDIA_DIR, prepareClip, removeClip, updateClip, usage } from './store.ts'
+import { attributionFor, fetchForImport, needsKey, searchSource, SOURCE_INFO, sourceReady, USER_AGENT, validSourceId } from './sources.ts'
+import { addClip, cutClip, detectScenes, download, downloadYouTube, listClips, MEDIA_DIR, prepareClip, removeClip, updateClip, usage } from './store.ts'
+import { searchMany } from './semantic.ts'
+import { applyTags, describeClip } from './tag.ts'
 
 type Handler = (req: Request, res: Response) => Promise<unknown>
 const wrap = (h: Handler) => (req: Request, res: Response, next: NextFunction) => h(req, res).catch(next)
 const fail = (status: number, msg: string) => Object.assign(new Error(msg), { status })
 const text = (v: unknown, n: number) => String(v ?? '').slice(0, n).trim()
-const SOURCES: StockSource[] = ['pexels', 'pixabay', 'wikimedia']
+const SOURCES: StockSource[] = ['pexels', 'pixabay', 'wikimedia', 'youtube']
 const VIDEO_EXT = /\.(mov|mp4|m4v|webm|mkv|avi)$/i
 
 function tagsFrom(v: unknown): string[] {
@@ -30,6 +32,20 @@ function clipId(req: Request): string {
 
 /** Importacions en marxa, per a no baixar dues vegades el mateix vídeo. */
 const importing = new Map<string, string>()
+/** Clips amb una tasca en marxa (escenes, tall, etiquetes): una cada vegada. */
+const busy = new Set<string>()
+let taggingAll = false
+
+async function getClip(id: string): Promise<Clip> {
+  const clip = (await listClips()).find((c) => c.id === id)
+  if (!clip) throw fail(404, 'No existeix aquest clip.')
+  return clip
+}
+
+function claim(id: string): void {
+  if (busy.has(id)) throw fail(409, 'Aquest clip ja té una tasca en marxa.')
+  busy.add(id)
+}
 
 export function registerClipRoutes(app: Express): void {
   // La biblioteca pot estar en un altre disc (V:): els fitxers sempre passen per ací.
@@ -60,7 +76,7 @@ export function registerClipRoutes(app: Express): void {
       const envVar = SOURCES.includes(source) ? SOURCE_INFO[source].envVar : undefined
       if (!envVar) throw fail(400, 'Aquesta font no necessita clau.')
       const key = text((req.body as { key?: string }).key, 200)
-      if (!/^[A-Za-z0-9-]{10,200}$/.test(key)) throw fail(400, 'Això no sembla una clau: només lletres, números i guions.')
+      if (!/^[A-Za-z0-9_-]{10,200}$/.test(key)) throw fail(400, 'Això no sembla una clau: només lletres, números, guions i guions baixos.')
       // Prova la clau abans de desar-la.
       const previous = process.env[envVar]
       process.env[envVar] = key
@@ -77,6 +93,17 @@ export function registerClipRoutes(app: Express): void {
   )
 
   app.get('/api/clips', wrap(async (_req, res) => res.json(await listClips())))
+
+  /** Cerca per significat dins de la biblioteca: torna ids i semblança, de més a menys. */
+  app.get(
+    '/api/clips/semantic',
+    wrap(async (req, res) => {
+      const q = text(req.query.q, 300)
+      if (q.length < 2) throw fail(400, 'Escriu què busques.')
+      const [results] = await searchMany([q], await listClips(), 60, 0.15)
+      res.json(results)
+    }),
+  )
 
   /** Cerca a totes les fonts amb clau alhora. Si una falla, la resta continua. */
   app.get(
@@ -113,7 +140,7 @@ export function registerClipRoutes(app: Express): void {
       const body = req.body as { source?: StockSource; sourceId?: string }
       const source = body.source
       const sourceId = text(body.sourceId, 20)
-      if (!source || !SOURCES.includes(source) || !/^\d+$/.test(sourceId)) throw fail(400, 'Falta el vídeo a importar.')
+      if (!source || !SOURCES.includes(source) || !validSourceId(source, sourceId)) throw fail(400, 'Falta el vídeo a importar.')
       const key = `${source}:${sourceId}`
       const existing = (await listClips()).find((c) => c.source === source && c.sourceId === sourceId)
       if (existing) throw fail(409, 'Aquest vídeo ja és a la biblioteca.')
@@ -125,7 +152,9 @@ export function registerClipRoutes(app: Express): void {
         try {
           ctx.stage(`Demanant el vídeo a ${SOURCE_INFO[source].name}`, 0.02)
           const { candidate: c, downloadUrl } = await fetchForImport(source, sourceId)
-          const src = await download(downloadUrl, id, ctx, [0.05, 0.6], { 'User-Agent': USER_AGENT })
+          const src = downloadUrl
+            ? await download(downloadUrl, id, ctx, [0.05, 0.6], { 'User-Agent': USER_AGENT })
+            : await downloadYouTube(sourceId, id, ctx, [0.05, 0.6])
           const media = await prepareClip(src, id, ctx)
           await addClip({
             id,
@@ -193,6 +222,119 @@ export function registerClipRoutes(app: Express): void {
     }),
   )
 
+  /** Busca els canvis de pla i en guarda les escenes (encara no en fa clips). */
+  app.post(
+    '/api/clips/:id/scenes',
+    wrap(async (req, res) => {
+      const id = clipId(req)
+      const clip = await getClip(id)
+      claim(id)
+      const job = startJob('clip-scenes', id, async (ctx) => {
+        try {
+          const scenes = await detectScenes(clip, ctx)
+          await updateClip(id, (c) => {
+            c.scenes = scenes
+          })
+        } finally {
+          busy.delete(id)
+        }
+      })
+      res.json(job)
+    }),
+  )
+
+  /** Fa un clip nou de cada escena triada. El clip original es queda. */
+  app.post(
+    '/api/clips/:id/split',
+    wrap(async (req, res) => {
+      const id = clipId(req)
+      const parent = await getClip(id)
+      const existing = new Set((await listClips()).map((c) => c.id))
+      const wanted = new Set(((req.body as { scenes?: unknown }).scenes as unknown[] | undefined ?? []).map(Number))
+      const picked = (parent.scenes ?? []).map((s, i) => ({ s, i })).filter(({ s, i }) => wanted.has(i) && !(s.clipId && existing.has(s.clipId)))
+      if (picked.length === 0) throw fail(400, 'Tria almenys una escena.')
+      claim(id)
+      const job = startJob('clip-split', id, async (ctx) => {
+        try {
+          for (const [n, { s, i }] of picked.entries()) {
+            ctx.stage(`Fent el clip de l’escena ${i + 1} (${n + 1} de ${picked.length})`, n / picked.length)
+            const newIdValue = newId()
+            const media = await cutClip(parent.file, s.start, s.end, newIdValue)
+            const { scenes: _s, inPoint: _a, outPoint: _b, autoTagged: _t, ...rest } = parent
+            await addClip({
+              ...rest,
+              id: newIdValue,
+              title: `${parent.title} · escena ${i + 1}`,
+              ...media,
+              favorite: false,
+              parentId: parent.id,
+              addedAt: new Date().toISOString(),
+            })
+            await updateClip(id, (c) => {
+              const scene = c.scenes?.[i]
+              if (scene) scene.clipId = newIdValue
+            })
+          }
+        } finally {
+          busy.delete(id)
+        }
+      })
+      res.json(job)
+    }),
+  )
+
+  /** Claude mira el clip i n'escriu el títol, la descripció i les etiquetes. */
+  app.post(
+    '/api/clips/:id/tag',
+    wrap(async (req, res) => {
+      const id = clipId(req)
+      const clip = await getClip(id)
+      claim(id)
+      const job = startJob('clip-tag', id, async (ctx) => {
+        try {
+          const result = await describeClip(clip, ctx)
+          await updateClip(id, (c) => applyTags(c, result))
+        } finally {
+          busy.delete(id)
+        }
+      })
+      res.json(job)
+    }),
+  )
+
+  /** Etiqueta un darrere l'altre tots els clips que Claude encara no ha mirat. */
+  app.post(
+    '/api/clips/tag-pending',
+    wrap(async (_req, res) => {
+      if (taggingAll) throw fail(409, 'Ja s’estan etiquetant els clips.')
+      const pending = (await listClips()).filter((c) => !c.autoTagged && !busy.has(c.id))
+      if (pending.length === 0) throw fail(400, 'Tots els clips ja estan etiquetats.')
+      taggingAll = true
+      const job = startJob('clip-tag', undefined, async (ctx) => {
+        const failed: string[] = []
+        try {
+          for (const [n, clip] of pending.entries()) {
+            if (busy.has(clip.id)) continue
+            busy.add(clip.id)
+            try {
+              const range: [number, number] = [n / pending.length, (n + 1) / pending.length]
+              const result = await describeClip(clip, { ...ctx, stage: (t, p) => ctx.stage(`${n + 1} de ${pending.length}: ${t}`, p ?? range[0]) }, range)
+              await updateClip(clip.id, (c) => applyTags(c, result))
+            } catch {
+              failed.push(clip.title)
+            } finally {
+              busy.delete(clip.id)
+            }
+          }
+        } finally {
+          taggingAll = false
+        }
+        if (failed.length) throw new Error(`No s’han pogut etiquetar ${failed.length} clips: ${failed.slice(0, 5).join(', ')}.`)
+      })
+      res.json(job)
+    }),
+  )
+
   app.patch(
     '/api/clips/:id',
     wrap(async (req, res) => {
@@ -220,7 +362,9 @@ export function registerClipRoutes(app: Express): void {
   app.delete(
     '/api/clips/:id',
     wrap(async (req, res) => {
-      await removeClip(clipId(req))
+      const id = clipId(req)
+      if (busy.has(id)) throw fail(409, 'Aquest clip té una tasca en marxa: espera que acabe.')
+      await removeClip(id)
       res.json({ ok: true })
     }),
   )

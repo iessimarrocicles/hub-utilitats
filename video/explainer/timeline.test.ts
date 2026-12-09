@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ExplainerScene } from '../../src/utilities/explainers/types.ts'
-import { buildExplainerTimeline, SCENE_MIN, SCENE_VOICE_DELAY, sceneDuration } from './timeline.ts'
+import { buildExplainerTimeline, creditsDuration, SCENE_MIN, SCENE_VOICE_DELAY, sceneDuration } from './timeline.ts'
 
 const scene = (id: string, narration = 'una dos tres'): ExplainerScene => ({ id, narration, visual: '', status: 'pendent' })
 const audio = (sceneId: string, duration: number) => ({ sceneId, duration, file: `${sceneId}.wav`, words: [], hash: sceneId, src: `/${sceneId}.wav` })
@@ -33,5 +33,17 @@ describe('buildExplainerTimeline', () => {
     expect(t.segments).toHaveLength(1)
     expect(t.segments[0].from).toBe(0)
     expect(t.voices).toHaveLength(0)
+  })
+
+  it('posa els crèdits dels clips abans del tancament', () => {
+    const withClip: ExplainerScene = {
+      ...scene('s2'),
+      layout: 'clip',
+      content: { clip: { id: 'c1', file: 'c1.mp4', title: 'Aula', start: 0, end: 5, credit: 'Ana · Pexels' } },
+    }
+    const t = buildExplainerTimeline({ scenes: [scene('s1'), withClip], audio: [], intro: false, outro: true })
+    expect(t.segments.map((s) => s.kind)).toEqual(['scene', 'scene', 'credits', 'outro'])
+    expect(t.segments[2].duration).toBeCloseTo(creditsDuration(1))
+    expect(buildExplainerTimeline({ scenes: [scene('s1')], audio: [], intro: false, outro: true }).segments.map((s) => s.kind)).toEqual(['scene', 'outro'])
   })
 })
