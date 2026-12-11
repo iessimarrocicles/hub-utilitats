@@ -97,7 +97,7 @@ export function SettingsPanel({
                 ['intro', 'Intro amb el títol'],
                 ['outro', 'Tancament'],
                 ['captions', 'Subtítols'],
-                ['useClips', 'Vídeos reals de la biblioteca de clips'],
+                ['useClips', 'Vídeos reals (biblioteca de TITAN primer)'],
               ] as const
             ).map(([k, label]) => (
               <label key={k} className="flex items-center gap-2">

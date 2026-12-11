@@ -48,13 +48,15 @@ function clipsForScript(clips: ClipHint[]): string {
 
 CLIPS DE VÍDEO REAL DISPONIBLES (los más relacionados con el tema):
 ${clips.map(hintLine).join('\n')}
-- Puedes usar el diseño "clip" en las escenas que hablen de algo que se vea en uno de estos clips (personas, lugares, acciones). Nombra el clip en "visual".
-- Úsalo con medida: como mucho una de cada tres escenas, y nunca en dos escenas seguidas. El resto, motion graphics.`
+- Este vídeo se monta SOBRE TODO con vídeo real: planifica con el diseño "clip" al menos la mitad de las escenas, las que hablen de algo que se vea en uno de estos clips (personas, lugares, máquinas, acciones, ambientes). Nombra el clip en "visual".
+- Los clips cuyo id empieza por "titan-" son de la biblioteca propia: úsalos antes que los demás.
+- Reserva los motion graphics para lo que un vídeo no cuenta bien: cifras, listas, pasos, comparaciones y la idea final.
+- Puedes poner dos escenas de clip seguidas si encaja; intenta que cada clip dure al menos lo que su narración.`
 }
 
 export function scriptPrompt(p: Pick<ExplainerProject, 'prompt' | 'audience' | 'minutes'>, clips: ClipHint[] = []): string {
   const withClips = clips.length > 0
-  return `Eres guionista de vídeos explicativos con motion graphics (texto animado, iconos, esquemas, cifras${withClips ? ') y, en algunas escenas, clips de vídeo real de una biblioteca' : '; sin imágenes reales ni personas)'}. Escribe el guion de un vídeo en castellano.
+  return `Eres guionista de vídeos explicativos${withClips ? ' montados sobre todo con clips de vídeo real de una biblioteca, combinados con motion graphics (texto animado, iconos, esquemas, cifras)' : ' con motion graphics (texto animado, iconos, esquemas, cifras; sin imágenes reales ni personas)'}. Escribe el guion de un vídeo en castellano.
 
 TEMA Y PETICIÓN DEL USUARIO:
 ${p.prompt.trim()}
@@ -149,8 +151,9 @@ REGLAS DE TEXTO EN PANTALLA (se leen mientras suena la voz, deben ser muy breves
   withClips
     ? `
 - clip: pon en clipId el id (entre corchetes) de uno de los clips propuestos para ESA escena, el que mejor muestre lo que dice la narración.
-  Úsalo solo si el clip encaja de verdad; si ninguno encaja, elige otro diseño. heading: 6 palabras como máximo; kicker opcional.
-  No repitas el mismo clip en dos escenas.`
+  El vídeo se monta sobre todo con vídeo real: usa "clip" en al menos la mitad de las escenas que tengan clips propuestos que encajen razonablemente.
+  Prioriza los clips cuyo id empieza por "titan-" (biblioteca propia) y los que duran al menos lo que la narración de la escena.
+  Si ningún clip encaja, elige otro diseño. heading: 6 palabras como máximo; kicker opcional. No repitas el mismo clip en dos escenas.`
     : ''
 }`
 
@@ -165,7 +168,7 @@ ESCENAS (en orden; devuelve exactamente ${p.scenes.length}, en el mismo orden):
 ${p.scenes.map((s, i) => `${i + 1}. Narración: ${s.narration}\n   Idea visual: ${s.visual}${candidatesFor(candidates[i])}`).join('\n')}
 
 ${designRules(withClips)}
-- Respeta el diseño que nombra la idea visual salvo que otro encaje claramente mejor. Varía: no pongas el mismo diseño en escenas seguidas.`
+- Respeta el diseño que nombra la idea visual salvo que otro encaje claramente mejor. Varía los diseños gráficos: no pongas el mismo en escenas seguidas (dos clips seguidos sí).`
 }
 
 // --- 3. Refer una escena ------------------------------------------------------------

@@ -46,6 +46,9 @@ export function run(cmd: string, args: string[], opts: RunOptions = {}): Promise
       if (timer) clearTimeout(timer)
       resolve({ code: code ?? -1, stdout, stderr })
     })
+    // Si el programa es tanca abans de llegir l'entrada, escriure-hi dona EPIPE. Sense aquest gestor,
+    // l'error tombava tot el servidor; així la crida acaba amb el codi de sortida del programa.
+    child.stdin.on('error', () => {})
     if (opts.input != null) child.stdin.end(opts.input, 'utf8')
     else child.stdin.end()
   })

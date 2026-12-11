@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip } from '../../src/utilities/clips/types'
-import { resolveClip } from './clips'
+import type { ExplainerScene } from '../../src/utilities/explainers/types'
+import { fillWithClips, rankForScene, resolveClip } from './clips'
 
 const make = (id: string): Clip => ({
   id,
@@ -42,5 +43,50 @@ describe('tria del clip de cada escena', () => {
   it('els altres dissenys no porten clip', () => {
     const r = resolveClip('bullets', { heading: 'x', clipId: 'a', items: [] }, ['a'], library, new Set())
     expect(r).toEqual({ layout: 'bullets', content: { heading: 'x', items: [] } })
+  })
+})
+
+describe('durada dels clips per a l’escena', () => {
+  it('baixa els clips massa curts per a l’escena sense descartar-los', () => {
+    const lib = new Map([
+      ['curt', { ...make('curt'), duration: 3 }],
+      ['llarg', { ...make('llarg'), duration: 12 }],
+    ])
+    const out = rankForScene(
+      [
+        { id: 'curt', score: 0.8 },
+        { id: 'llarg', score: 0.75 },
+      ],
+      lib,
+      10,
+    )
+    expect(out.map((r) => r.id)).toEqual(['llarg', 'curt'])
+    expect(out[1].score).toBeCloseTo(0.72)
+  })
+})
+
+describe('garantia de vídeo real', () => {
+  const scene = (id: string, layout: ExplainerScene['layout'], heading = id): ExplainerScene => ({
+    id,
+    narration: 'x',
+    visual: '',
+    status: 'pendent',
+    layout,
+    content: { heading },
+  })
+
+  it('converteix escenes de només text en clips fins a la meitat', () => {
+    const scenes = [scene('s1', 'title'), scene('s2', 'statement', 'Idea'), scene('s3', 'bullets'), scene('s4', 'statement')]
+    const out = fillWithClips(scenes, [[], ['a'], ['b'], ['a', 'c']], library, 0.5)
+    expect(out.map((s) => s.layout)).toEqual(['title', 'clip', 'bullets', 'clip'])
+    expect(out[1].content).toMatchObject({ heading: 'Idea', clip: { id: 'a' } })
+    // El clip «a» ja s'ha usat: la quarta escena agafa el següent lliure.
+    expect(out[3].content?.clip?.id).toBe('c')
+  })
+
+  it('si ja hi ha prou clips, no toca res', () => {
+    const scenes = [scene('s1', 'statement'), scene('s2', 'bullets')]
+    const withClip: ExplainerScene = { ...scenes[1], layout: 'clip', content: { clip: { id: 'b', file: 'b.mp4', title: '', start: 0, end: 8, credit: '' } } }
+    expect(fillWithClips([scenes[0], withClip], [['a'], []], library, 0.5)).toEqual([scenes[0], withClip])
   })
 })

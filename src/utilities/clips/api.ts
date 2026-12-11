@@ -27,6 +27,7 @@ export type ClipChange = Partial<Pick<Clip, 'title' | 'description' | 'tags' | '
 export const clipsApi = {
   meta: () => request<ClipsMeta>('/api/clips/meta'),
   list: () => request<Clip[]>('/api/clips'),
+  syncTitan: () => request<Job>('/api/clips/titan/sync', json('POST', {})),
   semantic: (q: string) => request<{ id: string; score: number }[]>(`/api/clips/semantic?q=${encodeURIComponent(q)}`),
   saveKey: (source: StockSource, key: string) => request<{ ok: true }>(`/api/clips/keys/${source}`, json('PUT', { key })),
   search: (q: string, page = 1, source?: StockSource) =>

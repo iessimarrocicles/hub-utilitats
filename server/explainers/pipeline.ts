@@ -12,9 +12,10 @@ import type { JobContext } from '../jobs.ts'
 import { runOk } from '../lib/run.ts'
 import { normalizeLoudness } from '../media.ts'
 import { ensureBundle, renderBrowser } from '../tutorials/compose.ts'
+import { ensureTitanMedia } from '../clips/titan.ts'
 import { findTemplate, slug } from '../tutorials/pipeline.ts'
 import { synthesize } from '../tutorials/tts.ts'
-import { clipContext, clipsForTopic, hintsFor, resolveClip, type ClipContext } from './clips.ts'
+import { clipContext, clipsForTopic, fillWithClips, hintsFor, resolveClip, type ClipContext } from './clips.ts'
 import { designPrompt, designSchema, redoPrompt, redoSchema, SCRIPT_SCHEMA, scriptPrompt, type DesignResult, type RedoResult, type ScriptResult } from './prompts.ts'
 import { explainerDir, getExplainer, updateExplainer } from './store.ts'
 
@@ -33,7 +34,7 @@ export async function writeScript(id: string, ctx: JobContext): Promise<void> {
   })
   await mkdir(explainerDir(id), { recursive: true })
   let clips: Awaited<ReturnType<typeof clipsForTopic>> = []
-  if (p.settings.useClips) {
+  if (p.settings.useClips !== false) {
     ctx.stage('Buscant clips de la biblioteca relacionats amb el tema')
     clips = await clipsForTopic(p).catch(() => [])
   }
@@ -72,17 +73,19 @@ export async function makeVoice(id: string, ctx: JobContext, range: [number, num
  */
 function applyDesign(scenes: ExplainerScene[], design: DesignResult['scenes'], clips: ClipContext | null): ExplainerScene[] {
   const used = new Set<string>()
-  return scenes.map((s, i) => {
+  const designed = scenes.map((s, i): ExplainerScene => {
     const d = design[i]
     if (!d) return s
     const r = resolveClip(d.layout, d.content, clips?.candidates[i] ?? [], clips?.library ?? new Map(), used)
     return { ...s, layout: r.layout, content: r.content, status: 'pendent' }
   })
+  // Amb clips disponibles (TITAN primer), almenys la part que toca del vídeo és vídeo real.
+  return clips ? fillWithClips(designed, clips.candidates, clips.library) : designed
 }
 
 /** Busca clips per a les escenes; si la cerca falla, el vídeo es fa igualment sense clips. */
 async function clipsFor(p: ExplainerProject, ctx: JobContext): Promise<{ clips: ClipContext | null; notice?: string }> {
-  if (!p.settings.useClips) return { clips: null }
+  if (p.settings.useClips === false) return { clips: null }
   ctx.stage('Buscant el clip més adequat per a cada escena', 0.03)
   try {
     return { clips: await clipContext(p, p.scenes) }
@@ -107,6 +110,7 @@ export async function designScenes(id: string, ctx: JobContext): Promise<void> {
     x.scenes = applyDesign(x.scenes, output.scenes, clips)
     x.final = undefined
   })
+  await copySceneClips(id, ctx)
   await makeVoice(id, ctx, [0.4, 1])
   await updateExplainer(id, (x) => {
     x.status = 'escenes'
@@ -134,7 +138,17 @@ export async function redoScene(id: string, sceneId: string, instruction: string
     x.scenes[index] = { ...s, narration: output.narration.trim() || s.narration, visual: output.visual.trim() || s.visual, layout: r.layout, content: r.content, status: 'pendent' }
     x.final = undefined
   })
+  await copySceneClips(id, ctx)
   await makeVoice(id, ctx, [0.5, 1])
+}
+
+/** Copia de TITAN els vídeos dels clips de les escenes que encara no són en aquest ordinador. */
+async function copySceneClips(id: string, ctx: JobContext): Promise<void> {
+  const p = (await getExplainer(id))!
+  await ensureTitanMedia(
+    p.scenes.map((s) => s.content?.clip?.id ?? ''),
+    (s) => ctx.stage(s),
+  )
 }
 
 export async function explainerInput(p: ExplainerProject): Promise<ExplainerInput> {
@@ -159,6 +173,7 @@ export async function renderExplainer(id: string, ctx: JobContext): Promise<void
     x.lastError = undefined
   })
   if (p.scenes.some((s) => !s.layout)) throw new Error('Encara hi ha escenes sense dissenyar.')
+  await copySceneClips(id, ctx)
   await makeVoice(id, ctx, [0, 0.1])
   p = (await getExplainer(id))!
   const input = await explainerInput(p)

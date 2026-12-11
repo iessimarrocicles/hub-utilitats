@@ -9,7 +9,7 @@ import { OWN_LICENSES, type Clip, type ClipCandidate, type ClipsMeta, type Stock
 
 const input = 'w-full rounded-md border border-line bg-sunken px-3 py-2'
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e))
-const SOURCE_LABEL: Record<Clip['source'], string> = { pexels: 'Pexels', pixabay: 'Pixabay', wikimedia: 'Wikimedia', youtube: 'YouTube', propi: 'Propi' }
+const SOURCE_LABEL: Record<Clip['source'], string> = { pexels: 'Pexels', pixabay: 'Pixabay', wikimedia: 'Wikimedia', youtube: 'YouTube', propi: 'Propi', titan: 'TITAN' }
 
 export function ClipsPage() {
   const server = useServer()
@@ -94,6 +94,7 @@ function Content() {
           {meta.freeBytes != null && <> · queden {formatBytes(meta.freeBytes)} lliures al disc</>}
         </p>
       )}
+      {meta && <TitanPanel meta={meta} jobs={jobs} track={track} />}
       {meta && <KeysPanel meta={meta} onSaved={load} />}
       <nav className="flex flex-wrap gap-2" aria-label="Seccions de la biblioteca">
         {tabs.map((t) => (
@@ -108,11 +109,64 @@ function Content() {
           </button>
         ))}
       </nav>
-      {tab === 'biblioteca' && <LibraryTab clips={clips} onChange={load} onSearch={() => setTab('buscar')} jobs={jobs} track={track} />}
+      {/* Els clips de TITAN es gestionen al servidor: ací només es llisten els locals. */}
+      {tab === 'biblioteca' && (
+        <LibraryTab clips={clips.filter((c) => c.source !== 'titan')} onChange={load} onSearch={() => setTab('buscar')} jobs={jobs} track={track} />
+      )}
       {tab === 'buscar' &&
         (anyKey ? <SearchTab meta={meta} jobs={jobs} track={track} /> : <Notice>No hi ha cap font disponible.</Notice>)}
       {tab === 'pujar' && <UploadTab jobs={jobs} track={track} />}
     </>
+  )
+}
+
+/** La biblioteca del servidor TITAN: estat i sincronització. Els seus clips tenen prioritat als vídeos. */
+function TitanPanel({ meta, jobs, track }: { meta: ClipsMeta; jobs: Record<string, Job>; track: (key: string, job: Job) => void }) {
+  const [error, setError] = useState('')
+  const t = meta.titan
+  if (!t?.enabled) return null
+  const job = jobs['titan-sync']
+  const when = t.syncedAt ? new Date(t.syncedAt).toLocaleString('ca-ES', { dateStyle: 'medium', timeStyle: 'short' }) : null
+  return (
+    <Section
+      title="Biblioteca de TITAN"
+      intro={
+        <>
+          Els clips de <code className="font-mono">{t.host}:{t.dir}</code> tenen prioritat quan es trien clips per als vídeos. El catàleg es llig per SSH i cada vídeo
+          només es copia quan es fa servir.
+        </>
+      }
+      aside={
+        <Button
+          variant={t.count ? 'ghost' : 'primary'}
+          disabled={job?.status === 'running'}
+          onClick={async () => {
+            setError('')
+            try {
+              track('titan-sync', await clipsApi.syncTitan())
+            } catch (e) {
+              setError(errText(e))
+            }
+          }}
+        >
+          <Library size={16} /> {t.count ? 'Sincronitzar' : 'Connectar i llegir el catàleg'}
+        </Button>
+      }
+    >
+      <p className="text-sm text-muted">
+        {t.count ? `${t.count.toLocaleString('ca-ES')} clips · última sincronització: ${when}` : 'Encara no s’ha llegit el catàleg. La primera vegada tarda uns minuts (miniatures i cerca per significat).'}
+      </p>
+      {error && (
+        <div className="mt-2">
+          <Notice>{error}</Notice>
+        </div>
+      )}
+      {job && (
+        <div className="mt-3">
+          <JobProgress job={job} />
+        </div>
+      )}
+    </Section>
   )
 }
 

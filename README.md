@@ -81,6 +81,22 @@ Explica de què vols el vídeo i Claude el munta amb motion graphics (text anima
 
 La veu fa servir els mateixos motors que els videotutorials (Kokoro, F5-TTS, ElevenLabs o VoiceStudio) i només es refà la de les escenes que canvien. Els fitxers viuen a `workspace/explainers/<id>/`.
 
+### Biblioteca de clips de TITAN
+
+Els vídeos des d’un prompt es munten sobretot amb vídeo real, i la biblioteca del servidor TITAN té prioritat sobre la resta de fonts.
+
+- El catàleg (`catalogo.sqlite`) es llig per SSH amb «Sincronitzar», a la Biblioteca de clips. Les miniatures es copien totes alhora i cada vídeo només quan una escena el fa servir (a `workspace/clips/media/titan/`).
+- Els clips de TITAN es gestionen al servidor: des del hub només es fan servir. Els crèdits surten de la font de cada clip; els propis no en porten.
+- Cal accés SSH sense contrasenya: una clau pròpia (`~/.ssh/id_ed25519_titan`) i un àlies `titan` a `~/.ssh/config`, amb la clau pública a `~/.ssh/authorized_keys` del servidor.
+
+| Variable | Per defecte | Per a què |
+| --- | --- | --- |
+| `HUB_TITAN_SSH` | `titan` | Host o àlies SSH del servidor |
+| `HUB_TITAN_CLIPS_DIR` | `/home/titan/biblioteca-clips` | Carpeta de la biblioteca al servidor |
+| `HUB_TITAN_CLIPS` | activada | `0` per a desactivar-la |
+| `HUB_TITAN_BOOST` | `0.1` | Quant passen per davant els clips de TITAN en la cerca |
+| `HUB_EXPLAINER_CLIP_RATIO` | `0.5` | Part mínima de les escenes que han de ser vídeo real |
+
 ## Requisits del servidor local
 
 - Node 24 o posterior. Executa el TypeScript de `server/` sense compilar.

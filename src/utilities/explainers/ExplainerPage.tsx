@@ -617,7 +617,8 @@ function ClipPicker({ scene, value, onChange }: { scene: ExplainerScene; value?:
             </p>
           )}
           <ul className="grid max-h-72 grid-cols-2 gap-2 overflow-y-auto">
-            {sorted.map((c) => (
+            {/* Amb la biblioteca de TITAN hi ha milers de clips: només els més semblants. */}
+            {sorted.slice(0, 60).map((c) => (
               <li key={c.id}>
                 <button
                   type="button"

@@ -3,7 +3,8 @@ import multer from 'multer'
 import path from 'node:path'
 import { OWN_LICENSES, type Clip, type ClipCandidate, type ClipsMeta, type StockSource } from '../../src/utilities/clips/types.ts'
 import { CLIPS_DIR } from '../config.ts'
-import { startJob } from '../jobs.ts'
+import { runningJob, startJob } from '../jobs.ts'
+import { allClips, isTitanId, prioritizeTitan, syncTitan, titanStatus } from './titan.ts'
 import { setEnvVar } from '../lib/env.ts'
 import { removeIfExists } from '../media.ts'
 import { isSafeId, newId } from '../store.ts'
@@ -26,6 +27,7 @@ function tagsFrom(v: unknown): string[] {
 
 function clipId(req: Request): string {
   const id = String(req.params.id ?? '')
+  if (isTitanId(id)) throw fail(400, 'Aquest clip és de la biblioteca de TITAN: es gestiona al servidor, i ací només es fa servir.')
   if (!isSafeId(id)) throw fail(400, 'Identificador no vàlid.')
   return id
 }
@@ -63,8 +65,24 @@ export function registerClipRoutes(app: Express): void {
         ) as ClipsMeta['sources'],
         count: clips.length,
         ...(await usage(clips)),
+        titan: await titanStatus(),
       }
       res.json(meta)
+    }),
+  )
+
+  /** Torna a llegir el catàleg de TITAN i en copia les miniatures noves. */
+  app.post(
+    '/api/clips/titan/sync',
+    wrap(async (_req, res) => {
+      const running = runningJob(undefined, 'clip-titan')
+      if (running) return res.json(running)
+      res.json(
+        startJob('clip-titan', undefined, async (ctx) => {
+          const r = await syncTitan(ctx)
+          ctx.stage(`${r.count} clips de TITAN (${r.previews} miniatures noves)`, 1)
+        }),
+      )
     }),
   )
 
@@ -92,7 +110,8 @@ export function registerClipRoutes(app: Express): void {
     }),
   )
 
-  app.get('/api/clips', wrap(async (_req, res) => res.json(await listClips())))
+  // La llista inclou els clips de TITAN perquè es puguen triar a les escenes.
+  app.get('/api/clips', wrap(async (_req, res) => res.json(await allClips())))
 
   /** Cerca per significat dins de la biblioteca: torna ids i semblança, de més a menys. */
   app.get(
@@ -100,8 +119,8 @@ export function registerClipRoutes(app: Express): void {
     wrap(async (req, res) => {
       const q = text(req.query.q, 300)
       if (q.length < 2) throw fail(400, 'Escriu què busques.')
-      const [results] = await searchMany([q], await listClips(), 60, 0.15)
-      res.json(results)
+      const [results] = await searchMany([q], await allClips(), 120, 0.15)
+      res.json(prioritizeTitan(results).slice(0, 60))
     }),
   )
 

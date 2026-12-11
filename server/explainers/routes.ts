@@ -10,7 +10,7 @@ import { latestJob, runningJob, startJob } from '../jobs.ts'
 import { newId } from '../store.ts'
 import { friendlyError } from '../tutorials/browser.ts'
 import { sceneClipFrom } from '../../src/utilities/explainers/clips.ts'
-import { listClips } from '../clips/store.ts'
+import { allClips, ensureTitanMedia } from '../clips/titan.ts'
 import { designScenes, makeVoice, redoScene, renderExplainer, writeScript } from './pipeline.ts'
 import { explainerDir, getExplainer, listExplainers, saveExplainer, updateExplainer } from './store.ts'
 
@@ -43,7 +43,7 @@ function settingsFrom(body: Partial<ExplainerSettings> | undefined, base?: Expla
     intro: body?.intro ?? b.intro,
     outro: body?.outro ?? b.outro,
     captions: body?.captions ?? b.captions,
-    useClips: body?.useClips ?? b.useClips ?? false,
+    useClips: body?.useClips ?? b.useClips ?? true,
   }
 }
 
@@ -53,7 +53,7 @@ function settingsFrom(body: Partial<ExplainerSettings> | undefined, base?: Expla
  */
 async function withLibraryClips(scenes: ExplainerScene[], previous: ExplainerScene[]): Promise<ExplainerScene[]> {
   if (!scenes.some((s) => s.content?.clip)) return scenes
-  const library = new Map((await listClips()).map((c) => [c.id, c]))
+  const library = new Map((await allClips()).map((c) => [c.id, c]))
   const before = new Map(previous.map((s) => s.content?.clip).filter((c) => !!c).map((c) => [c!.id, c!]))
   return scenes.map((s) => {
     const wanted = s.content?.clip
@@ -158,6 +158,8 @@ export function registerExplainerRoutes(app: Express): void {
         settings?: Partial<ExplainerSettings>
       }
       const scenes = body.scenes ? await withLibraryClips(scenesFrom(body.scenes), p.scenes) : undefined
+      // Un clip de TITAN triat a l'editor es copia ara, perquè la previsualització el puga mostrar.
+      if (scenes) await ensureTitanMedia(scenes.map((s) => s.content?.clip?.id ?? ''))
       res.json(
         await updateExplainer(p.id, (x) => {
           if (body.name != null) x.name = clip(body.name, 120)

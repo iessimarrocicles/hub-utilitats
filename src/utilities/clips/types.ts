@@ -1,7 +1,8 @@
 /** Biblioteca de clips: vídeos curts amb llicència per a usar als vídeos fets des d'un prompt. */
 
 export type StockSource = 'pexels' | 'pixabay' | 'wikimedia' | 'youtube'
-export type ClipSource = StockSource | 'propi'
+/** «titan»: la biblioteca del servidor TITAN, que es consulta per SSH i té prioritat. */
+export type ClipSource = StockSource | 'propi' | 'titan'
 
 export interface ClipLicense {
   name: string
@@ -41,6 +42,10 @@ export interface Clip {
   scenes?: ClipScene[]
   /** Títol, descripció i etiquetes revisats per Claude mirant el vídeo. */
   autoTagged?: boolean
+  /** Clips de TITAN: carpeta del clip al servidor. El vídeo es copia quan es fa servir. */
+  remotePath?: string
+  /** Clips de TITAN: categoria de la biblioteca («01-ia», «00-propios»…). */
+  category?: string
 }
 
 export interface ClipScene {
@@ -78,9 +83,11 @@ export interface ClipsMeta {
   count: number
   bytes: number
   freeBytes: number | null
+  /** Biblioteca del servidor TITAN (prioritària als vídeos). */
+  titan: { enabled: boolean; host: string; dir: string; count: number; syncedAt: string | null }
 }
 
-export type ClipJobKind = 'clip-import' | 'clip-scenes' | 'clip-split' | 'clip-tag'
+export type ClipJobKind = 'clip-import' | 'clip-scenes' | 'clip-split' | 'clip-tag' | 'clip-titan'
 
 export const OWN_LICENSES: (ClipLicense & { id: string })[] = [
   { id: 'propi', name: 'Material propi', attributionRequired: false },
