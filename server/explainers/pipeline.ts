@@ -1,5 +1,4 @@
 import { mkdir, rename, writeFile } from 'node:fs/promises'
-import os from 'node:os'
 import path from 'node:path'
 import type { ExplainerInput, ExplainerProject, ExplainerScene } from '../../src/utilities/explainers/types.ts'
 import type { SceneAudio } from '../../src/utilities/tutorials/types.ts'
@@ -11,7 +10,7 @@ import { PORT } from '../config.ts'
 import type { JobContext } from '../jobs.ts'
 import { runOk } from '../lib/run.ts'
 import { normalizeLoudness } from '../media.ts'
-import { ensureBundle, renderBrowser } from '../tutorials/compose.ts'
+import { renderComposition } from '../tutorials/compose.ts'
 import { ensureTitanMedia } from '../clips/titan.ts'
 import { findTemplate, slug } from '../tutorials/pipeline.ts'
 import { synthesize } from '../tutorials/tts.ts'
@@ -180,27 +179,14 @@ export async function renderExplainer(id: string, ctx: JobContext): Promise<void
   const dir = explainerDir(id)
   const name = slug(p.title || p.name)
 
-  const serveUrl = await ensureBundle((s) => ctx.stage(s, 0.1))
-  const { selectComposition, renderMedia } = await import('@remotion/renderer')
-  const common = { serveUrl, inputProps: input as unknown as Record<string, unknown>, ...renderBrowser(), logLevel: 'warn' as const }
-  ctx.stage('Preparant el render', 0.12)
-  const composition = await selectComposition({ ...common, id: 'Explainer' })
   const raw = path.join(dir, `${name}.render.mp4`)
-  await renderMedia({
-    ...common,
-    composition,
-    codec: 'h264',
-    outputLocation: raw,
+  await renderComposition({
+    id: 'Explainer',
+    inputProps: input as unknown as Record<string, unknown>,
+    output: raw,
     scale: SIZES[input.format].scale,
-    crf: 16,
-    x264Preset: 'slow',
-    audioCodec: 'aac',
-    audioBitrate: '192k',
-    pixelFormat: 'yuv420p',
-    concurrency: Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2))),
-    timeoutInMilliseconds: 120_000,
-    onProgress: ({ progress, renderedFrames }) =>
-      ctx.stage(`Renderitzant el vídeo (${renderedFrames} de ${composition.durationInFrames} fotogrames)`, 0.12 + progress * 0.8),
+    stage: ctx.stage,
+    span: [0.12, 0.8],
   })
 
   ctx.stage('Ajustant el volum a −16 LUFS', 0.94)

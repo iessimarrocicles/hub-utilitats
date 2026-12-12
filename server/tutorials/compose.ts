@@ -10,6 +10,7 @@ import { buildTimeline, SIZES, toFrames, type Timeline } from '../../video/lib/t
 import { BROWSER_PATH, ROOT, WORKSPACE } from '../config.ts'
 import { runOk } from '../lib/run.ts'
 import { normalizeLoudness } from '../media.ts'
+import { renderOnTitan, TITAN_RENDER, titanReachable } from '../render/titan.ts'
 
 const ENTRY = path.join(ROOT, 'video', 'Root.tsx')
 const BUNDLE_DIR = path.join(WORKSPACE, 'remotion-bundle')
@@ -67,6 +68,64 @@ export function renderBrowser(): { browserExecutable: string; chromeMode: 'headl
   return { browserExecutable: chromium.executablePath(), chromeMode: 'chrome-for-testing' }
 }
 
+export interface CompositionRender {
+  id: 'Tutorial' | 'Explainer'
+  inputProps: Record<string, unknown>
+  output: string
+  scale: number
+  stage: (s: string, p?: number | null) => void
+  /** Tram de la barra de progrés que ocupa el render: [inici, amplada]. */
+  span: [number, number]
+}
+
+/**
+ * Renderitza una composició. Si TITAN respon per SSH (i no s'ha desactivat amb HUB_TITAN_RENDER=0),
+ * es fa allà; si no hi és o falla, en local com sempre.
+ */
+export async function renderComposition(r: CompositionRender): Promise<{ where: 'titan' | 'local'; titanError?: string }> {
+  const serveUrl = await ensureBundle((s) => r.stage(s, r.span[0]))
+  const options = { scale: r.scale, crf: 16, x264Preset: 'slow', audioCodec: 'aac', audioBitrate: '192k', pixelFormat: 'yuv420p' } as const
+  const frames = (where: string) => (rendered: number, total: number, progress: number) =>
+    r.stage(`Renderitzant el vídeo${where} (${rendered} de ${total} fotogrames)`, r.span[0] + progress * r.span[1])
+
+  let titanError: string | undefined
+  if (TITAN_RENDER && (await titanReachable())) {
+    try {
+      await renderOnTitan({
+        bundleDir: serveUrl,
+        composition: r.id,
+        inputProps: r.inputProps,
+        options,
+        output: r.output,
+        stage: (s) => r.stage(s, r.span[0]),
+        onFrames: frames(' a TITAN'),
+      })
+      return { where: 'titan' }
+    } catch (err) {
+      titanError = (err as Error).message.split('\n')[0]
+      console.warn(`[render] TITAN ha fallat, es fa en local: ${(err as Error).message}`)
+      r.stage(`TITAN no ha pogut renderitzar; es fa en aquest ordinador (${titanError})`, r.span[0])
+    }
+  }
+
+  const { selectComposition, renderMedia } = await import('@remotion/renderer')
+  const common = { serveUrl, inputProps: r.inputProps, ...renderBrowser(), logLevel: 'warn' as const }
+  r.stage('Preparant el render', r.span[0])
+  const composition = await selectComposition({ ...common, id: r.id })
+  const onFrames = frames('')
+  await renderMedia({
+    ...common,
+    ...options,
+    composition,
+    codec: 'h264',
+    outputLocation: r.output,
+    concurrency: Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2))),
+    timeoutInMilliseconds: 120_000,
+    onProgress: ({ progress, renderedFrames }) => onFrames(renderedFrames, composition.durationInFrames, progress),
+  })
+  return { where: 'local', titanError }
+}
+
 /**
  * Miniatura com a imatge fixa, amb la mateixa peça que obri el vídeo.
  * Sempre a 1920×1080 (o 1080×1920 en vertical): és la mida que demanen les plataformes.
@@ -105,34 +164,14 @@ export async function renderTutorial(
   name: string,
   opts: { stage: (s: string, p?: number | null) => void },
 ): Promise<RenderResult & { timeline: Timeline; coverError?: string }> {
-  const serveUrl = await ensureBundle(opts.stage)
-  const { selectComposition, renderMedia } = await import('@remotion/renderer')
-  const inputProps = input as unknown as Record<string, unknown>
-  const common = {
-    serveUrl,
-    inputProps,
-    ...renderBrowser(),
-    logLevel: 'warn' as const,
-  }
-  opts.stage('Preparant el render', 0)
-  const composition = await selectComposition({ ...common, id: 'Tutorial' })
   const raw = path.join(outDir, `${name}.render.mp4`)
-  const size = SIZES[input.format]
-  await renderMedia({
-    ...common,
-    composition,
-    codec: 'h264',
-    outputLocation: raw,
-    scale: size.scale,
-    crf: 16,
-    x264Preset: 'slow',
-    audioCodec: 'aac',
-    audioBitrate: '192k',
-    pixelFormat: 'yuv420p',
-    concurrency: Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2))),
-    timeoutInMilliseconds: 120_000,
-    onProgress: ({ progress, renderedFrames }) =>
-      opts.stage(`Renderitzant el vídeo (${renderedFrames} de ${composition.durationInFrames} fotogrames)`, 0.05 + progress * 0.85),
+  await renderComposition({
+    id: 'Tutorial',
+    inputProps: input as unknown as Record<string, unknown>,
+    output: raw,
+    scale: SIZES[input.format].scale,
+    stage: opts.stage,
+    span: [0.05, 0.85],
   })
 
   opts.stage('Ajustant el volum a −16 LUFS', 0.92)

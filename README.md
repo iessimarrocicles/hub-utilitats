@@ -97,6 +97,19 @@ Els vídeos des d’un prompt es munten sobretot amb vídeo real, i la bibliotec
 | `HUB_TITAN_BOOST` | `0.1` | Quant passen per davant els clips de TITAN en la cerca |
 | `HUB_EXPLAINER_CLIP_RATIO` | `0.5` | Part mínima de les escenes que han de ser vídeo real |
 
+### Render a TITAN
+
+Si TITAN respon per SSH, el render dels videotutorials i dels vídeos des d’un prompt es fa allà; si no hi és o falla, es fa en aquest ordinador com sempre. Un vídeo d’1:36 passa d’11 minuts a menys d’1.
+
+- La primera vegada el hub construeix al servidor la imatge Docker `hub-render` (Node, Remotion i Chrome; [server/render/docker/](server/render/docker/)) i hi puja el paquet de la composició. Tot queda a `~/hub-render` del servidor.
+- Els àudios, les captures i els clips no es copien: el contenidor els llig del hub per un túnel SSH invers que només deixa passar lectures de `/files/`.
+- El volum, els subtítols i la miniatura es fan en local, com abans.
+
+| Variable | Per defecte | Per a què |
+| --- | --- | --- |
+| `HUB_TITAN_RENDER` | activat | `0` per a renderitzar sempre en local |
+| `HUB_TITAN_RENDER_CORES` | `48` | Nuclis que pot fer servir el render al servidor |
+
 ## Requisits del servidor local
 
 - Node 24 o posterior. Executa el TypeScript de `server/` sense compilar.

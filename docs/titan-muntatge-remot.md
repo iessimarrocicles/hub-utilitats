@@ -1,6 +1,8 @@
 # Muntatge dels videotutorials al servidor TITAN
 
-Estat: **pendent de decidir**. Opcions valorades el novembre de 2026 per a fer més ràpida la generació de vídeos.
+Estat: **opció A feta** (desembre de 2026), per SSH en lloc d'un servei HTTP: vegeu [server/render/titan.ts](../server/render/titan.ts) i la secció «Render a TITAN» del README. Prova: el vídeo d'1:36 (5.773 fotogrames) va passar d'11 minuts en local a 55 segons amb 48 nuclis.
+
+Opcions valorades el novembre de 2026 per a fer més ràpida la generació de vídeos.
 
 ## Punt de partida
 
